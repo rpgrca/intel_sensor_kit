@@ -5,11 +5,20 @@ from __future__ import annotations
 import json
 import tempfile
 import unittest
+from contextlib import redirect_stdout
+from io import StringIO
 from pathlib import Path
+from unittest.mock import MagicMock, patch
 
 from intel_sensor_kit import protocol
 from intel_sensor_kit.agent import KitConfig, KitState
-from intel_sensor_kit.daemon import Daemon, DaemonConfig, load_config
+from intel_sensor_kit.daemon import (
+    Daemon,
+    DaemonConfig,
+    build_runtime,
+    load_config,
+    main,
+)
 from intel_sensor_kit.history import HistoryRecord
 
 CONFIG = {
@@ -266,6 +275,109 @@ class DaemonTests(unittest.TestCase):
 
         self.assertTrue(agent.closed)
         self.assertTrue(history.closed)
+
+    @patch("intel_sensor_kit.daemon.make_server")
+    @patch("intel_sensor_kit.daemon.Api")
+    @patch("intel_sensor_kit.daemon.Daemon")
+    @patch("intel_sensor_kit.daemon.HistoryStore")
+    @patch("intel_sensor_kit.daemon.Agent")
+    def test_build_runtime_wires_components(
+        self,
+        agent_cls: MagicMock,
+        history_cls: MagicMock,
+        daemon_cls: MagicMock,
+        api_cls: MagicMock,
+        make_server_fn: MagicMock,
+    ) -> None:
+        config = DaemonConfig(
+            kits=(KitConfig(name="office", host="192.168.1.50", mac="ac:cf:23:77:fb:fe"),),
+            api_token="secret",
+            db_path=":memory:",
+            http_host="127.0.0.1",
+            http_port=9999,
+            tick_interval=0.5,
+        )
+
+        daemon_obj, api_obj, server_obj = build_runtime(config)
+
+        agent_cls.assert_called_once_with(config.kits)
+        history_cls.assert_called_once_with(":memory:")
+        daemon_cls.assert_called_once_with(
+            agent_cls.return_value,
+            history_cls.return_value,
+            tick_interval=0.5,
+        )
+        api_cls.assert_called_once_with(
+            agent_cls.return_value,
+            history_cls.return_value,
+            token="secret",
+        )
+        make_server_fn.assert_called_once_with(api_cls.return_value, "127.0.0.1", 9999)
+        self.assertIs(daemon_obj, daemon_cls.return_value)
+        self.assertIs(api_obj, api_cls.return_value)
+        self.assertIs(server_obj, make_server_fn.return_value)
+
+    def test_main_wires_daemon_server_and_cleanup(self) -> None:
+        config = DaemonConfig(
+            kits=(KitConfig(name="office", host="192.168.1.50", mac="ac:cf:23:77:fb:fe"),),
+            http_port=9999,
+        )
+        fake_daemon = MagicMock()
+        fake_api = MagicMock()
+        fake_server = MagicMock()
+
+        with (
+            patch("intel_sensor_kit.daemon.load_config", return_value=config) as load,
+            patch(
+                "intel_sensor_kit.daemon.build_runtime",
+                return_value=(fake_daemon, fake_api, fake_server),
+            ) as build,
+            patch("intel_sensor_kit.daemon.threading.Thread") as thread_cls,
+            patch("intel_sensor_kit.daemon.threading.Event") as event_cls,
+            redirect_stdout(StringIO()),
+        ):
+            thread = thread_cls.return_value
+            event = event_cls.return_value
+            result = main(["--config", "config.json"])
+
+        self.assertEqual(result, 0)
+        load.assert_called_once_with("config.json")
+        build.assert_called_once_with(config)
+        thread_cls.assert_called_once()
+        self.assertIs(thread_cls.call_args.kwargs["target"], fake_daemon.run)
+        self.assertIs(thread_cls.call_args.kwargs["kwargs"]["stop_event"], event)
+        thread.start.assert_called_once_with()
+        fake_server.serve_forever.assert_called_once_with()
+        event.set.assert_called_once_with()
+        thread.join.assert_called_once_with(timeout=5)
+        fake_server.server_close.assert_called_once_with()
+        fake_daemon.close.assert_called_once_with()
+
+    def test_build_runtime_uses_defaults(self) -> None:
+        config = DaemonConfig(
+            kits=(KitConfig(name="office", host="192.168.1.50", mac="ac:cf:23:77:fb:fe"),)
+        )
+        with (
+            patch("intel_sensor_kit.daemon.Agent") as agent_cls,
+            patch("intel_sensor_kit.daemon.HistoryStore") as history_cls,
+            patch("intel_sensor_kit.daemon.Daemon") as daemon_cls,
+            patch("intel_sensor_kit.daemon.Api") as api_cls,
+            patch("intel_sensor_kit.daemon.make_server") as make_server_fn,
+        ):
+            build_runtime(config)
+
+        history_cls.assert_called_once_with("intel_sensor_kit.sqlite3")
+        daemon_cls.assert_called_once_with(
+            agent_cls.return_value,
+            history_cls.return_value,
+            tick_interval=1.0,
+        )
+        api_cls.assert_called_once_with(
+            agent_cls.return_value,
+            history_cls.return_value,
+            token=None,
+        )
+        make_server_fn.assert_called_once_with(api_cls.return_value, "127.0.0.1", 8787)
 
     def test_history_record_shape_is_compatible(self) -> None:
         record = HistoryRecord(

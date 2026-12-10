@@ -1,0 +1,24 @@
+{
+  "api_token": "change-me",
+  "db_path": "intel_sensor_kit.sqlite3",
+  "http": {
+    "host": "127.0.0.1",
+    "port": 8787
+  },
+  "tick_interval": 1.0,
+  "kits": [
+    {
+      "name": "living-room",
+      "host": "192.168.1.50",
+      "mac": "ac:cf:23:00:00:01"
+    },
+    {
+      "name": "bedroom",
+      "host": "192.168.1.51",
+      "mac": "ac:cf:23:00:00:02",
+      "poll_interval": 5.0,
+      "subscribe_interval": 120.0,
+      "offline_after": 15.0
+    }
+  ]
+}

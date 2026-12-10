@@ -43,15 +43,16 @@ The protocol has been validated on real hardware for:
 - a multi-kit agent state layer with subscription renewal, polling fallback,
   offline detection, and control helpers,
 - a CLI for discovery, status, control, IR status, learning, codec setup, and
-  the beep test.
+  the beep test,
+- a daemon with a token-protected REST API and SQLite history.
 
 ## Components
 
 1. **Python library** — protocol, client, and agent core (implemented).
 2. **CLI** — discover, status, control, IR status, beep/learning, codec setup
    (implemented).
-3. **Home agent** — the state layer is implemented; the always-on
-   REST/WebSocket service is next.
+3. **Home agent** — daemon with REST API and SQLite history (implemented);
+   WebSocket/SSE streaming is next.
 4. **Android app** — local-first control through the home agent (planned).
 5. **Optional cloud relay** — outbound-only connection from the home agent so
    the app works outside the house without port forwarding (planned).
@@ -88,6 +89,23 @@ python3 -m venv .venv
 .venv/bin/intel-sensor-kit learn \
   --host 192.168.1.50 --mac ac:cf:23:77:fb:fe --off
 ```
+
+## Home agent daemon
+
+The daemon keeps subscriptions alive, polls as a fallback, writes SQLite
+history, and exposes a local REST API.
+
+```bash
+cp config.example.json config.json
+# edit config.json with your kit IPs/MACs and a token
+python -m intel_sensor_kit.daemon --config config.json
+```
+
+Default address: `http://127.0.0.1:8787`. See [docs/API.md](docs/API.md) for
+endpoints and examples.
+
+The API is local-only by default. Put it behind a VPN or a trusted reverse proxy
+before exposing it outside the house.
 
 ## Development
 

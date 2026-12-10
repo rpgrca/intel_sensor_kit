@@ -124,7 +124,7 @@ reception. If the kits are on a separate VLAN, add routing or move the agent.
 
 1. Protocol library + agent state layer (implemented; fully unit-tested).
 2. CLI commands over the library (implemented; unit-tested).
-3. Home agent daemon with local REST/WebSocket and SQLite history.
+3. Home agent daemon with local REST and SQLite history (implemented; WebSocket/SSE streaming next).
 4. Android app using the agent API.
 5. Remote access: VPN first, then cloud relay.
 6. Optional: schedules, notifications, MQTT bridge, external energy meter.

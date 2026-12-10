@@ -2,15 +2,20 @@
 
 from __future__ import annotations
 
+import argparse
 import json
+import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
+from http.server import ThreadingHTTPServer
 from pathlib import Path
 from typing import Protocol
 
 from .agent import Agent, KitConfig
+from .api import Api
 from .history import HistoryStore
+from .server import make_server
 
 
 class StopEvent(Protocol):
@@ -162,8 +167,59 @@ class Daemon:
         self.agent.close()
 
 
+def build_runtime(config: DaemonConfig) -> tuple[Daemon, Api, ThreadingHTTPServer]:
+    """Wire the agent, history, API, and HTTP server."""
+    agent = Agent(config.kits)
+    history = HistoryStore(config.db_path)
+    daemon = Daemon(agent, history, tick_interval=config.tick_interval)
+    api = Api(agent, history, token=config.api_token)
+    server = make_server(api, config.http_host, config.http_port)
+    return daemon, api, server
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Run the daemon and HTTP server until interrupted."""
+    parser = argparse.ArgumentParser(
+        prog="intel-sensor-kit-daemon",
+        description="Run the intel_sensor_kit home agent and REST API.",
+    )
+    parser.add_argument("--config", required=True, help="path to the JSON config")
+    args = parser.parse_args(argv)
+
+    config = load_config(args.config)
+    daemon, _api, server = build_runtime(config)
+
+    stop = threading.Event()
+    thread = threading.Thread(
+        target=daemon.run,
+        kwargs={"stop_event": stop},
+        daemon=True,
+    )
+    thread.start()
+    print(
+        f"intel-sensor-kit daemon listening on "
+        f"http://{config.http_host}:{config.http_port}"
+    )
+
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        stop.set()
+        thread.join(timeout=5)
+        server.server_close()
+        daemon.close()
+
+    return 0
+
+
 def _required_str(mapping: dict[str, object], key: str, context: str) -> str:
     value = mapping.get(key)
     if not isinstance(value, str) or not value:
         raise ValueError(f"{context} is missing a non-empty '{key}'")
     return value
+
+
+if __name__ == "__main__":  # pragma: no cover
+    raise SystemExit(main())
