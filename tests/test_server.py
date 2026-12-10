@@ -103,6 +103,21 @@ class ServerTests(unittest.TestCase):
         self.assertIn(b"localStorage", body)
         self.assertIn(b"API token", body)
 
+    def test_openapi_json(self) -> None:
+        status, body = self.request("GET", "/openapi.json")
+
+        self.assertEqual(status, 200)
+        data = json.loads(body)
+        self.assertTrue(data["openapi"].startswith("3."))
+        self.assertIn("/kits", data["paths"])
+
+    def test_swagger_ui_page(self) -> None:
+        status, body = self.request("GET", "/docs")
+
+        self.assertEqual(status, 200)
+        self.assertIn(b"swagger-ui", body)
+        self.assertIn(b"/openapi.json", body)
+
 
 class SseAgent:
     def __init__(self) -> None:

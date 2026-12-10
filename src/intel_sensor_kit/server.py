@@ -9,6 +9,7 @@ from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 from .api import Api
+from .openapi import OPENAPI_JSON, SWAGGER_UI_HTML
 from .web import INDEX_HTML
 
 
@@ -28,12 +29,23 @@ class ApiRequestHandler(BaseHTTPRequestHandler):
     def _handle(self, method: str) -> None:
         parsed = urlparse(self.path)
         if method == "GET" and parsed.path in ("/", "/index.html"):
-            body = INDEX_HTML.encode("utf-8")
-            self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
+            self._send_body(200, INDEX_HTML.encode("utf-8"), "text/html; charset=utf-8")
+            return
+
+        if method == "GET" and parsed.path == "/docs":
+            self._send_body(
+                200,
+                SWAGGER_UI_HTML.encode("utf-8"),
+                "text/html; charset=utf-8",
+            )
+            return
+
+        if method == "GET" and parsed.path == "/openapi.json":
+            self._send_body(
+                200,
+                OPENAPI_JSON.encode("utf-8"),
+                "application/json",
+            )
             return
 
         if method == "GET" and parsed.path == "/events":
@@ -102,9 +114,15 @@ class ApiRequestHandler(BaseHTTPRequestHandler):
         self.wfile.flush()
 
     def _send_json(self, status: int, data: object) -> None:
-        body = json.dumps(data).encode("utf-8")
+        self._send_body(
+            status,
+            json.dumps(data).encode("utf-8"),
+            "application/json",
+        )
+
+    def _send_body(self, status: int, body: bytes, content_type: str) -> None:
         self.send_response(status)
-        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
