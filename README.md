@@ -39,16 +39,20 @@ The protocol has been validated on real hardware for:
 - IR unit status (RSSI, battery, IR MAC),
 - setpoint and power control,
 - learning-mode beep test for positioning the IR unit,
-- codec learning and storage.
+- codec learning and storage,
+- a multi-kit agent state layer with subscription renewal, polling fallback,
+  offline detection, and control helpers.
 
-## Planned components
+## Components
 
-1. **Python library** — protocol core, stdlib-only where possible.
-2. **CLI** — discover, status, control, IR status, beep/learning, codec setup.
-3. **Home agent** — always-on local service with REST/WebSocket API.
-4. **Android app** — local-first control through the home agent.
+1. **Python library** — protocol, client, and agent core (implemented).
+2. **CLI** — discover, status, control, IR status, beep/learning, codec setup
+   (next).
+3. **Home agent** — the state layer is implemented; the always-on
+   REST/WebSocket service is next.
+4. **Android app** — local-first control through the home agent (planned).
 5. **Optional cloud relay** — outbound-only connection from the home agent so
-   the app works outside the house without port forwarding.
+   the app works outside the house without port forwarding (planned).
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the proposed design.
 

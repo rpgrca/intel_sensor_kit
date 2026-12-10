@@ -35,12 +35,14 @@
 
 ### 1. Protocol library
 
-Pure packet builders/parsers plus a synchronous client over an injectable
-transport. This repository currently contains this layer:
+Pure packet builders/parsers plus a synchronous client and a multi-kit agent
+over an injectable transport. This repository currently contains this layer:
 
 - `protocol.py` — headers, commands, status parsing, IR status, enumeration.
 - `codecs.py` — codec names and non-toggle set.
 - `client.py` — one-kit client, discovery, learning/beep helpers.
+- `agent.py` — multi-kit state machine: subscription renewal, polling fallback,
+  offline detection, dispatch by MAC/host, control helpers.
 - `transport.py` — UDP transport abstraction.
 
 The library is unit-tested with a fake transport; tests never open sockets.
@@ -120,11 +122,12 @@ reception. If the kits are on a separate VLAN, add routing or move the agent.
 
 ## Roadmap
 
-1. Protocol library + CLI (in progress; protocol and client tests are green).
-2. Home agent with local REST/WebSocket and SQLite history.
-3. Android app using the agent API.
-4. Remote access: VPN first, then cloud relay.
-5. Optional: schedules, notifications, MQTT bridge, external energy meter.
+1. Protocol library + agent state layer (implemented; fully unit-tested).
+2. CLI commands over the library.
+3. Home agent daemon with local REST/WebSocket and SQLite history.
+4. Android app using the agent API.
+5. Remote access: VPN first, then cloud relay.
+6. Optional: schedules, notifications, MQTT bridge, external energy meter.
 
 ## Energy metering
 
