@@ -251,6 +251,7 @@ def _cmd_status(
 ) -> int:
     client = client_factory(args.host, args.mac)
     try:
+        client.subscribe()
         status = client.poll()
     finally:
         client.close()
@@ -274,6 +275,7 @@ def _cmd_control(
 ) -> int:
     client = client_factory(args.host, args.mac)
     try:
+        client.subscribe()
         status = client.poll()
         mode = _resolve_mode(args, status)
         fan = FAN_NAMES[args.fan] if args.fan else (

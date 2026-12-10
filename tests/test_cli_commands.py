@@ -44,6 +44,10 @@ class FakeClient:
         self.calls: list[object] = []
         self.closed = False
 
+    def subscribe(self) -> bool:
+        self.calls.append("subscribe")
+        return self.result
+
     def poll(self) -> protocol.Status | None:
         self.calls.append("poll")
         return self.status
@@ -166,6 +170,26 @@ class CliCommandTests(unittest.TestCase):
         self.assertEqual(err, "")
         self.assertEqual(calls, [(HOST, MAC)])
         self.assertTrue(client.closed)
+
+    def test_status_subscribes_before_poll(self) -> None:
+        client = FakeClient()
+        result, _, _, _ = self.run_cli(
+            ["status", "--host", HOST, "--mac", MAC],
+            client=client,
+        )
+
+        self.assertEqual(result, 0)
+        self.assertEqual(client.calls[:2], ["subscribe", "poll"])
+
+    def test_control_subscribes_before_poll(self) -> None:
+        client = FakeClient()
+        result, _, _, _ = self.run_cli(
+            ["control", "--host", HOST, "--mac", MAC, "--on"],
+            client=client,
+        )
+
+        self.assertEqual(result, 0)
+        self.assertEqual(client.calls[:2], ["subscribe", "poll"])
 
     def test_status_json(self) -> None:
         result, out, _, _ = self.run_cli(
