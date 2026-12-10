@@ -319,6 +319,15 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(data["ir"]["rssi"], 71)
         self.assertEqual(data["ir"]["battery"], 3723)
 
+    def test_query_token_auth(self) -> None:
+        api, _, _ = self.make_api()
+
+        response = api.handle("GET", "/kits?token=secret", {}, b"")
+        self.assertEqual(response.status, 200)
+
+        response = api.handle("GET", "/kits?token=wrong", {}, b"")
+        self.assertEqual(response.status, 401)
+
     def test_snapshot_and_state_dict(self) -> None:
         api, _, _ = self.make_api()
 

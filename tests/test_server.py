@@ -95,6 +95,14 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(status, 404)
         self.assertEqual(body, b'{"error": "not found"}')
 
+    def test_index_page(self) -> None:
+        status, body = self.request("GET", "/")
+
+        self.assertEqual(status, 200)
+        self.assertIn(b"<html", body.lower())
+        self.assertIn(b"localStorage", body)
+        self.assertIn(b"API token", body)
+
 
 class SseAgent:
     def __init__(self) -> None:
@@ -192,6 +200,17 @@ class SseServerTests(unittest.TestCase):
             event, data = self.read_event(response)
             self.assertEqual(event, "update")
             self.assertEqual(data["status"]["mode"], "off")  # type: ignore[index]
+        finally:
+            connection.close()
+
+    def test_query_token_through_server(self) -> None:
+        connection = http.client.HTTPConnection(self.host, self.port, timeout=2)
+        try:
+            connection.request("GET", "/kits?token=secret")
+            response = connection.getresponse()
+            self.assertEqual(response.status, 200)
+            data = json.loads(response.read())
+            self.assertEqual(data["kits"][0]["name"], "office")
         finally:
             connection.close()
 

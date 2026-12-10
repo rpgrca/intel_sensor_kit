@@ -76,7 +76,9 @@ class Api:
         if method == "GET" and segments == ["health"]:
             return _json(200, {"ok": True, "kits": len(self.agent.states)})
 
-        if not self._authorized(headers):
+        query = parse_qs(parsed.query)
+        query_token = query.get("token", [None])[0]
+        if not self.authorized(headers, query_token):
             return _error(401, "unauthorized")
 
         payload: dict[str, Any] | None = None
