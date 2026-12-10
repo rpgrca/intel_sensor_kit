@@ -47,7 +47,8 @@ The protocol has been validated on real hardware for:
   offline detection, and control helpers,
 - a CLI for discovery, status, control, IR status, learning, codec setup, and
   the beep test,
-- a daemon with a token-protected REST API and SQLite history.
+- a daemon with a token-protected REST API, SSE live events, SQLite history,
+  automatic model/firmware enumeration, and periodic IR status queries.
 
 ## Components
 

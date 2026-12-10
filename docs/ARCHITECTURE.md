@@ -59,8 +59,9 @@ Always-on service on a Raspberry Pi, NAS, or mini-PC:
 
 - owns UDP 20910/20911,
 - keeps subscriptions alive and polls as a fallback,
+- enumerates kits for model/firmware and queries IR status on startup,
 - caches state for all kits,
-- exposes a token-protected local REST/WebSocket API,
+- exposes a token-protected local REST/SSE API,
 - stores history in SQLite,
 - reconnects after network changes.
 

@@ -138,6 +138,13 @@ A comment heartbeat (`: keepalive`) is sent when the stream is idle. The daemon
 publishes updates from its tick loop, so the maximum latency is roughly
 `tick_interval`.
 
+## IR status
+
+On startup the daemon enumerates each kit to populate `model` and `firmware`,
+and asks each kit for its IR-unit status. IR status is refreshed every
+`ir_interval` seconds per kit (default `300`). The latest values are included in
+the state response and in `/kits/{name}/ir`.
+
 ## History
 
 The daemon writes one row whenever a kit's status signature changes: mode, fan,
