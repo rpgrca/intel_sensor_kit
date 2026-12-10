@@ -96,7 +96,7 @@ python3 -m venv .venv
 ## Home agent daemon
 
 The daemon keeps subscriptions alive, polls as a fallback, writes SQLite
-history, and exposes a local REST API.
+history, and exposes a local REST API plus an SSE live event stream.
 
 ```bash
 cp config.example.json config.json

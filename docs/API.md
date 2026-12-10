@@ -43,6 +43,7 @@ the internet.
 | POST | `/kits/{name}/fan` | Set fan speed |
 | GET | `/kits/{name}/history?limit=100` | Recent status snapshots |
 | GET | `/kits/{name}/ir` | Last IR unit status |
+| GET | `/events` | Server-Sent Events live stream |
 
 ## Examples
 
@@ -64,6 +65,9 @@ curl -s -X POST \
 
 curl -s -H "Authorization: Bearer $TOKEN" \
   "$BASE/kits/living-room/history?limit=50"
+
+# Live stream (EventSource-friendly query token)
+curl -N "$BASE/events?token=$TOKEN"
 ```
 
 ## State shape
@@ -107,6 +111,33 @@ curl -s -H "Authorization: Bearer $TOKEN" \
 protocol values. `fan` accepts names (`low`, `medium`, `high`, `auto`) or raw
 values. `flags` is `0..255`; swing/turbo bits are `0x10` / `0x20` / `0x08`.
 
+## Live events (SSE)
+
+`GET /events` returns `text/event-stream`. Because browser `EventSource` cannot
+set an `Authorization` header, the token may also be passed as `?token=...`.
+Keep this on a trusted network/VPN.
+
+The first event is a snapshot:
+
+```text
+event: snapshot
+data: {"kits": [...]}
+
+```
+
+Subsequent state changes are `update` events. The payload is the current state
+for that kit:
+
+```text
+event: update
+data: {"name": "living-room", "status": {...}, ...}
+
+```
+
+A comment heartbeat (`: keepalive`) is sent when the stream is idle. The daemon
+publishes updates from its tick loop, so the maximum latency is roughly
+`tick_interval`.
+
 ## History
 
 The daemon writes one row whenever a kit's status signature changes: mode, fan,
@@ -119,7 +150,7 @@ Unix timestamps.
 
 ## Not yet implemented
 
-- WebSocket/SSE streaming (clients currently poll).
+- WebSocket transport (SSE is available).
 - User accounts and multi-home pairing.
 - Schedules/notifications.
 
