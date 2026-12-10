@@ -37,6 +37,17 @@ class CliTests(unittest.TestCase):
             runpy.run_module("intel_sensor_kit.cli", run_name="__main__")
         self.assertEqual(raised.exception.code, 0)
 
+    def test_package_module_entry_point(self) -> None:
+        with (
+            patch.object(sys, "argv", ["intel-sensor-kit"]),
+            redirect_stdout(StringIO()),
+            warnings.catch_warnings(),
+            self.assertRaises(SystemExit) as raised,
+        ):
+            warnings.simplefilter("ignore", RuntimeWarning)
+            runpy.run_module("intel_sensor_kit", run_name="__main__")
+        self.assertEqual(raised.exception.code, 0)
+
 
 if __name__ == "__main__":
     unittest.main()
