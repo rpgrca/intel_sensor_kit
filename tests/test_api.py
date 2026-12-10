@@ -319,6 +319,25 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(data["ir"]["rssi"], 71)
         self.assertEqual(data["ir"]["battery"], 3723)
 
+    def test_snapshot_and_state_dict(self) -> None:
+        api, _, _ = self.make_api()
+
+        snapshot = api.snapshot()
+        self.assertEqual(snapshot["kits"][0]["name"], "office")
+        self.assertEqual(api.state_dict("office")["name"], "office")
+        with self.assertRaises(KeyError):
+            api.state_dict("missing")
+
+    def test_authorized_query_token(self) -> None:
+        api, _, _ = self.make_api()
+
+        self.assertTrue(api.authorized({}, "secret"))
+        self.assertFalse(api.authorized({}, "wrong"))
+        self.assertTrue(api.authorized({"X-API-Token": "secret"}))
+
+        no_token = Api(StubAgent(), StubHistory(), token=None)
+        self.assertTrue(no_token.authorized({}, None))
+
     def test_unknown_path(self) -> None:
         api, _, _ = self.make_api()
 

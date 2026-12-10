@@ -90,10 +90,7 @@ class Api:
             payload = decoded
 
         if method == "GET" and segments == ["kits"]:
-            return _json(
-                200,
-                {"kits": [_state_dict(state) for state in self.agent.states.values()]},
-            )
+            return _json(200, self.snapshot())
 
         if len(segments) >= 2 and segments[0] == "kits":
             name = segments[1]
@@ -173,6 +170,28 @@ class Api:
         except (TypeError, ValueError) as err:
             return _error(400, str(err))
         return _command(self.agent.set_fan(name, fan))
+
+    def snapshot(self) -> dict[str, Any]:
+        """Return all kit states."""
+        return {
+            "kits": [_state_dict(state) for state in self.agent.states.values()]
+        }
+
+    def state_dict(self, name: str) -> dict[str, Any]:
+        """Return one kit state. Raises KeyError for an unknown kit."""
+        return _state_dict(self.agent.states[name])
+
+    def authorized(
+        self,
+        headers: Mapping[str, str] | None = None,
+        query_token: str | None = None,
+    ) -> bool:
+        """Check header or query-string authentication."""
+        if self.token is None:
+            return True
+        if query_token is not None and query_token == self.token:
+            return True
+        return self._authorized(headers)
 
     def _authorized(self, headers: Mapping[str, str] | None) -> bool:
         if self.token is None:

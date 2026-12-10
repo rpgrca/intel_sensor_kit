@@ -3,10 +3,14 @@
 from __future__ import annotations
 
 import http.client
+import json
 import threading
 import unittest
 
-from intel_sensor_kit.api import ApiResponse
+from intel_sensor_kit import protocol
+from intel_sensor_kit.agent import KitConfig, KitState
+from intel_sensor_kit.api import Api, ApiResponse
+from intel_sensor_kit.events import EventBus
 from intel_sensor_kit.server import make_server
 
 
@@ -90,6 +94,134 @@ class ServerTests(unittest.TestCase):
 
         self.assertEqual(status, 404)
         self.assertEqual(body, b'{"error": "not found"}')
+
+
+class SseAgent:
+    def __init__(self) -> None:
+        self.states = {
+            "office": KitState(
+                config=KitConfig(
+                    name="office",
+                    host="192.168.1.50",
+                    mac=bytes.fromhex("accf2377fbfe"),
+                ),
+                status=protocol.Status(
+                    mode=protocol.MODE_COOL,
+                    fan=protocol.FAN_MEDIUM,
+                    flags=0x00,
+                    measured_temperature=24.3,
+                    target_temperature=24.0,
+                    timer_on_minutes=0,
+                    timer_off_minutes=0,
+                ),
+                online=True,
+                model="HPA-4911",
+                firmware="1.0.0.17",
+            )
+        }
+
+
+class SseHistory:
+    def recent(self, kit: str | None = None, limit: int = 100):
+        del kit, limit
+        return []
+
+
+class SseServerTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.bus = EventBus()
+        self.agent = SseAgent()
+        self.api = Api(
+            self.agent,  # type: ignore[arg-type]
+            SseHistory(),  # type: ignore[arg-type]
+            token="secret",
+            event_bus=self.bus,
+        )
+        self.server = make_server(
+            self.api,
+            "127.0.0.1",
+            0,
+            sse_heartbeat=0.05,
+        )
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+        self.host, self.port = self.server.server_address
+        self.addCleanup(self.stop)
+
+    def stop(self) -> None:
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join(timeout=2)
+
+    def open_events(self, path: str) -> tuple[http.client.HTTPConnection, http.client.HTTPResponse]:
+        connection = http.client.HTTPConnection(self.host, self.port, timeout=2)
+        connection.request("GET", path)
+        response = connection.getresponse()
+        return connection, response
+
+    def read_event(self, response: http.client.HTTPResponse) -> tuple[str, object]:
+        event_line = response.readline().decode("utf-8").strip()
+        data_line = response.readline().decode("utf-8").strip()
+        blank = response.readline().decode("utf-8").strip()
+        self.assertTrue(event_line.startswith("event: "), event_line)
+        self.assertTrue(data_line.startswith("data: "), data_line)
+        self.assertEqual(blank, "")
+        return event_line[7:], json.loads(data_line[6:])
+
+    def test_sse_snapshot_and_update(self) -> None:
+        connection, response = self.open_events("/events?token=secret")
+        try:
+            self.assertEqual(response.status, 200)
+            self.assertEqual(response.getheader("Content-Type"), "text/event-stream")
+
+            event, data = self.read_event(response)
+            self.assertEqual(event, "snapshot")
+            self.assertEqual(data["kits"][0]["name"], "office")  # type: ignore[index]
+
+            self.agent.states["office"].status = protocol.Status(
+                mode=protocol.MODE_OFF,
+                fan=protocol.FAN_LOW,
+                flags=0x00,
+                measured_temperature=24.3,
+                target_temperature=24.0,
+                timer_on_minutes=0,
+                timer_off_minutes=0,
+            )
+            self.bus.publish({"type": "update", "kit": "office"})
+
+            event, data = self.read_event(response)
+            self.assertEqual(event, "update")
+            self.assertEqual(data["status"]["mode"], "off")  # type: ignore[index]
+        finally:
+            connection.close()
+
+    def test_sse_requires_auth(self) -> None:
+        connection, response = self.open_events("/events")
+        try:
+            self.assertEqual(response.status, 401)
+            body = json.loads(response.read())
+            self.assertEqual(body["error"], "unauthorized")
+        finally:
+            connection.close()
+
+    def test_sse_without_event_bus(self) -> None:
+        api = Api(self.agent, SseHistory(), token="secret", event_bus=None)  # type: ignore[arg-type]
+        server = make_server(api, "127.0.0.1", 0)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        host, port = server.server_address
+        connection = http.client.HTTPConnection(host, port, timeout=2)
+        try:
+            connection.request("GET", "/events?token=secret")
+            response = connection.getresponse()
+            self.assertEqual(response.status, 503)
+            body = json.loads(response.read())
+            self.assertEqual(body["error"], "streaming unavailable")
+        finally:
+            connection.close()
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=2)
 
 
 if __name__ == "__main__":
