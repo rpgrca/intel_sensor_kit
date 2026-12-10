@@ -103,12 +103,14 @@ class Daemon:
         history: HistoryStore,
         *,
         clock: Callable[[], float] = time.monotonic,
+        wall_clock: Callable[[], float] = time.time,
         tick_interval: float = 1.0,
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         self.agent = agent
         self.history = history
         self._clock = clock
+        self._wall_clock = wall_clock
         self.tick_interval = tick_interval
         self._sleep = sleep
         self._last_signature: dict[str, tuple[object, ...]] = {}
@@ -116,6 +118,7 @@ class Daemon:
     def tick_once(self, now: float | None = None) -> None:
         """Run one agent tick and persist changed statuses."""
         timestamp = self._clock() if now is None else now
+        wall_timestamp = self._wall_clock()
         self.agent.tick(timestamp)
 
         for name, state in self.agent.states.items():
@@ -139,7 +142,7 @@ class Daemon:
             self.history.record(
                 name,
                 status,
-                timestamp=timestamp,
+                timestamp=wall_timestamp,
                 online=state.online,
             )
             self._last_signature[name] = signature

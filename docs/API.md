@@ -113,6 +113,10 @@ The daemon writes one row whenever a kit's status signature changes: mode, fan,
 flags, measured/target temperature, timers, or online state. History is stored
 in SQLite at `db_path`.
 
+History `timestamp` values are Unix time. The `last_seen`, `last_subscribe`, and
+`last_poll` fields in the state response are monotonic scheduling values, not
+Unix timestamps.
+
 ## Not yet implemented
 
 - WebSocket/SSE streaming (clients currently poll).

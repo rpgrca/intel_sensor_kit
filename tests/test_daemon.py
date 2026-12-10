@@ -171,18 +171,33 @@ class DaemonTests(unittest.TestCase):
         agent = StubAgent()
         agent.states["office"] = state("office")
         history = StubHistory()
-        daemon = Daemon(agent, history, clock=lambda: 10.0)
+        daemon = Daemon(agent, history, clock=lambda: 10.0, wall_clock=lambda: 10.0)
 
         daemon.tick_once()
 
         self.assertEqual(agent.ticks, [10.0])
         self.assertEqual(history.records, [("office", 10.0, True)])
 
+    def test_tick_uses_wall_clock_for_history(self) -> None:
+        agent = StubAgent()
+        agent.states["office"] = state("office")
+        history = StubHistory()
+        daemon = Daemon(
+            agent,
+            history,
+            clock=lambda: 10.0,
+            wall_clock=lambda: 1000.0,
+        )
+
+        daemon.tick_once()
+
+        self.assertEqual(history.records, [("office", 1000.0, True)])
+
     def test_tick_does_not_duplicate_unchanged_status(self) -> None:
         agent = StubAgent()
         agent.states["office"] = state("office")
         history = StubHistory()
-        daemon = Daemon(agent, history, clock=lambda: 10.0)
+        daemon = Daemon(agent, history, clock=lambda: 10.0, wall_clock=lambda: 10.0)
 
         daemon.tick_once()
         daemon.tick_once()
@@ -193,7 +208,7 @@ class DaemonTests(unittest.TestCase):
         agent = StubAgent()
         agent.states["office"] = state("office")
         history = StubHistory()
-        daemon = Daemon(agent, history, clock=lambda: 10.0)
+        daemon = Daemon(agent, history, clock=lambda: 10.0, wall_clock=lambda: 10.0)
         daemon.tick_once()
 
         agent.states["office"].status = protocol.Status(
@@ -213,7 +228,7 @@ class DaemonTests(unittest.TestCase):
         agent = StubAgent()
         agent.states["office"] = state("office", online=True)
         history = StubHistory()
-        daemon = Daemon(agent, history, clock=lambda: 10.0)
+        daemon = Daemon(agent, history, clock=lambda: 10.0, wall_clock=lambda: 10.0)
         daemon.tick_once()
 
         agent.states["office"].online = False
