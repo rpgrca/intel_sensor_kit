@@ -62,6 +62,19 @@ python -m intel_sensor_kit status --host 192.168.1.50
 python -m intel_sensor_kit control --host 192.168.1.50 --mode cool --temp 24
 ```
 
+## Development
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -e '.[dev]'
+.venv/bin/python -m pytest
+.venv/bin/python -m ruff check src tests
+```
+
+Tests use a fake transport and never touch real hardware. The protocol and
+client layers are covered by unit tests; integration tests against a real kit
+will be added separately.
+
 ## Protocol documentation
 
 - [Protocol reference](docs/PROTOCOL.md)
