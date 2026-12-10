@@ -23,6 +23,9 @@ config.local.*
 *.log
 *.pcap
 *.pcapng
+*.sqlite3
+*.sqlite
+*.db
 
 # Editors/OS
 .DS_Store
