@@ -8,6 +8,7 @@ from __future__ import annotations
 import unittest
 from collections import deque
 from collections.abc import Callable
+from unittest.mock import MagicMock, patch
 
 from intel_sensor_kit import protocol
 from intel_sensor_kit.client import BGHClient, Device, discover
@@ -52,6 +53,16 @@ def ack_for(request: bytes) -> bytes:
         destination_mac=request[1:7],
         sequence=request[13],
         command=protocol.CMD_ACK,
+        source_mac=request[7:13],
+    )
+
+
+def nak_for(request: bytes) -> bytes:
+    """Build the kit's NAK for a request packet."""
+    return protocol.build_header(
+        destination_mac=request[1:7],
+        sequence=request[13],
+        command=protocol.CMD_NAK,
         source_mac=request[7:13],
     )
 
@@ -386,6 +397,140 @@ class ClientTests(unittest.TestCase):
         self.assertTrue(transport.closed)
 
 
+class ClientEdgeCaseTests(unittest.TestCase):
+    def make_client(
+        self,
+        responder: Responder | None = None,
+    ) -> tuple[BGHClient, FakeTransport]:
+        transport = FakeTransport(responder)
+        client = BGHClient(HOST, MAC, transport=transport, timeout=0.5)
+        return client, transport
+
+    def test_default_state_properties(self) -> None:
+        client, _ = self.make_client()
+
+        self.assertIsNone(client.current_status)
+        self.assertEqual(client.current_mode, protocol.MODE_OFF)
+        self.assertEqual(client.current_fan, protocol.FAN_LOW)
+        self.assertEqual(client.current_flags, 0)
+        self.assertEqual(client.current_temperature, 24.0)
+        self.assertEqual(client.target_temperature, 24.0)
+        self.assertIsNone(client.measured_temperature)
+        self.assertFalse(client.is_on)
+
+        status = protocol.Status(
+            mode=protocol.MODE_COOL,
+            fan=protocol.FAN_MEDIUM,
+            flags=0x10,
+            measured_temperature=24.3,
+            target_temperature=22.0,
+            timer_on_minutes=0,
+            timer_off_minutes=0,
+        )
+        client.apply_status(status)
+
+        self.assertIs(client.current_status, status)
+        self.assertAlmostEqual(client.measured_temperature, 24.3)
+        self.assertTrue(client.is_on)
+
+    def test_sequence_source_is_used(self) -> None:
+        sequences = iter([0x11, 0x12])
+        transport = FakeTransport()
+        client = BGHClient(
+            HOST,
+            MAC,
+            transport=transport,
+            sequence_source=lambda: next(sequences),
+        )
+
+        client.set_mode(protocol.MODE_COOL)
+        client.set_mode(protocol.MODE_OFF)
+
+        self.assertEqual(transport.sent[0][0][13], 0x11)
+        self.assertEqual(transport.sent[1][0][13], 0x12)
+
+    def test_subscribe_returns_false_on_nak(self) -> None:
+        def responder(request: bytes, address: tuple[str, int]) -> list[Response]:
+            return [(nak_for(request), address)]
+
+        client, _ = self.make_client(responder)
+
+        self.assertFalse(client.subscribe())
+
+    def test_subscribe_returns_false_on_timeout(self) -> None:
+        client, _ = self.make_client()
+
+        self.assertFalse(client.subscribe())
+
+    def test_subscribe_skips_unrelated_packets(self) -> None:
+        def responder(request: bytes, address: tuple[str, int]) -> list[Response]:
+            ack = ack_for(request)
+            wrong_sequence = protocol.build_header(
+                destination_mac=request[1:7],
+                sequence=(request[13] + 1) % 256,
+                command=protocol.CMD_ACK,
+                source_mac=request[7:13],
+            )
+            return [
+                (b"\x00", address),
+                (ack, ("192.168.1.99", 20910)),
+                (wrong_sequence, address),
+                (ack, address),
+            ]
+
+        client, _ = self.make_client(responder)
+
+        self.assertTrue(client.subscribe())
+
+    def test_poll_skips_non_status_packets(self) -> None:
+        def responder(request: bytes, address: tuple[str, int]) -> list[Response]:
+            return [
+                (b"\x00", address),
+                (status_packet(source_mac=bytes.fromhex("001122334455")), address),
+                (ack_for(request), address),
+                (status_packet(), address),
+            ]
+
+        client, _ = self.make_client(responder)
+
+        status = client.poll()
+
+        self.assertIsNotNone(status)
+
+    def test_ir_status_returns_none_on_timeout(self) -> None:
+        client, _ = self.make_client()
+
+        self.assertIsNone(client.ir_status())
+
+    def test_set_learn_mode_returns_false_on_nak(self) -> None:
+        def responder(request: bytes, address: tuple[str, int]) -> list[Response]:
+            return [(nak_for(request), address)]
+
+        client, _ = self.make_client(responder)
+
+        self.assertFalse(client.set_learn_mode(True))
+
+    def test_swing_vertical_off_and_turbo_off(self) -> None:
+        client, transport = self.make_client()
+        client.apply_status(
+            protocol.Status(
+                mode=protocol.MODE_COOL,
+                fan=protocol.FAN_LOW,
+                flags=0x38,
+                measured_temperature=24.3,
+                target_temperature=22.0,
+                timer_on_minutes=0,
+                timer_off_minutes=0,
+            )
+        )
+
+        self.assertTrue(client.set_swing(vertical=False))
+        self.assertEqual(transport.sent[-1][0][19], 0x18)
+
+        self.assertTrue(client.set_turbo(False))
+        self.assertEqual(transport.sent[-1][0][19], 0x10)
+
+
 class DiscoveryTests(unittest.TestCase):
     def test_discover_returns_devices(self) -> None:
         hosts = ["192.168.1.50", "192.168.1.51"]
@@ -420,6 +565,47 @@ class DiscoveryTests(unittest.TestCase):
         )
         self.assertEqual(device.host, "192.168.1.50")
         self.assertEqual(device.mac, MAC)
+
+
+    def test_discover_empty_hosts_returns_empty(self) -> None:
+        self.assertEqual(discover([]), [])
+
+    def test_discover_ignores_unknown_hosts_duplicates_and_non_enum(self) -> None:
+        hosts = ["192.168.1.50", "192.168.1.51"]
+        macs = {
+            "192.168.1.50": bytes.fromhex("accf2377fbfe"),
+            "192.168.1.51": bytes.fromhex("accf2377e65e"),
+        }
+
+        def responder(request: bytes, address: tuple[str, int]) -> list[Response]:
+            host = address[0]
+            good = enum_packet(macs[host])
+            return [
+                (good, (host, 20910)),
+                (good, (host, 20910)),
+                (enum_packet(macs[host]), ("192.168.1.99", 20910)),
+                (status_packet(), (host, 20910)),
+            ]
+
+        transport = FakeTransport(responder)
+        devices = discover(hosts, transport=transport, timeout=0.5)
+
+        self.assertEqual([device.host for device in devices], hosts)
+
+    def test_discover_timeout_returns_empty(self) -> None:
+        transport = FakeTransport()
+        self.assertEqual(discover(["192.168.1.50"], transport=transport, timeout=0.01), [])
+
+    def test_discover_closes_own_transport(self) -> None:
+        with patch("intel_sensor_kit.client.UdpTransport") as factory:
+            transport = MagicMock()
+            transport.recv.return_value = None
+            factory.return_value = transport
+
+            devices = discover(["192.168.1.50"], timeout=0.01)
+
+        self.assertEqual(devices, [])
+        transport.close.assert_called_once_with()
 
 
 if __name__ == "__main__":
