@@ -330,5 +330,108 @@ class IRStatusTests(unittest.TestCase):
         self.assertIsNone(protocol.parse_ir_status(packet))
 
 
+class ProtocolEdgeCaseTests(unittest.TestCase):
+    def test_parse_mac_accepts_bytes(self) -> None:
+        self.assertEqual(protocol.parse_mac(SOURCE), SOURCE)
+
+    def test_parse_mac_rejects_wrong_byte_length(self) -> None:
+        with self.assertRaises(ValueError):
+            protocol.parse_mac(b"\x00" * 5)
+
+    def test_parse_mac_rejects_non_hex(self) -> None:
+        with self.assertRaises(ValueError):
+            protocol.parse_mac("zzzzzzzzzzzz")
+
+    def test_format_mac_rejects_wrong_length(self) -> None:
+        with self.assertRaises(ValueError):
+            protocol.format_mac(b"\x00" * 5)
+
+    def test_build_header_rejects_bad_source_mac(self) -> None:
+        with self.assertRaises(ValueError):
+            protocol.build_header(DEST, 0, protocol.CMD_PING, source_mac=b"\x00" * 5)
+
+    def test_build_header_rejects_bad_destination_mac(self) -> None:
+        with self.assertRaises(ValueError):
+            protocol.build_header(b"\x00" * 5, 0, protocol.CMD_PING)
+
+    def test_build_header_rejects_out_of_range_fields(self) -> None:
+        with self.assertRaises(ValueError):
+            protocol.build_header(DEST, 256, protocol.CMD_PING)
+        with self.assertRaises(ValueError):
+            protocol.build_header(DEST, 0, 256)
+        with self.assertRaises(ValueError):
+            protocol.build_header(DEST, 0, protocol.CMD_PING, version=256)
+        with self.assertRaises(ValueError):
+            protocol.build_header(DEST, 0, protocol.CMD_PING, source_endpoint=256)
+        with self.assertRaises(ValueError):
+            protocol.build_header(DEST, 0, protocol.CMD_PING, destination_endpoint=256)
+
+    def test_build_join_rejects_out_of_range_subcommand(self) -> None:
+        with self.assertRaises(ValueError):
+            protocol.build_join(DEST, 0, 256)
+
+    def test_build_custom_rejects_out_of_range_subcommand(self) -> None:
+        with self.assertRaises(ValueError):
+            protocol.build_custom(DEST, 0, 256)
+
+    def test_build_set_mode_rejects_out_of_range_temperature(self) -> None:
+        with self.assertRaises(ValueError):
+            protocol.build_set_mode(
+                DEST,
+                0,
+                mode=protocol.MODE_COOL,
+                fan=protocol.FAN_LOW,
+                flags=0,
+                temperature=400.0,
+            )
+
+    def test_build_set_mode_rejects_out_of_range_fields(self) -> None:
+        for kwargs in (
+            {"mode": 256, "fan": 1, "flags": 0},
+            {"mode": 1, "fan": 256, "flags": 0},
+            {"mode": 1, "fan": 1, "flags": 256},
+        ):
+            with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
+                protocol.build_set_mode(DEST, 0, temperature=24.0, **kwargs)
+
+    def test_parse_enumeration_rejects_short_packet(self) -> None:
+        self.assertIsNone(protocol.parse_enumeration(bytes(17)))
+
+    def test_parse_ir_status_rejects_short_packet(self) -> None:
+        self.assertIsNone(protocol.parse_ir_status(bytes(20)))
+
+    def test_parse_ir_status_without_mac(self) -> None:
+        packet = (
+            protocol.build_header(
+                ZERO_MAC,
+                0x88,
+                protocol.CMD_CUSTOM,
+                source_mac=SOURCE,
+            )
+            + bytes([protocol.CUSTOM_IR_STATUS, 71, 0x8B, 0x0E])
+        )
+
+        status = protocol.parse_ir_status(packet)
+
+        self.assertIsNotNone(status)
+        assert status is not None
+        self.assertEqual(status.rssi, 71)
+        self.assertEqual(status.battery, 3723)
+        self.assertIsNone(status.ir_mac)
+
+    def test_parse_ir_status_rejects_wrong_command(self) -> None:
+        packet = (
+            protocol.build_header(
+                ZERO_MAC,
+                0x88,
+                protocol.CMD_PING,
+                source_mac=SOURCE,
+            )
+            + bytes([protocol.CUSTOM_IR_STATUS, 71, 0x8B, 0x0E])
+        )
+
+        self.assertIsNone(protocol.parse_ir_status(packet))
+
+
 if __name__ == "__main__":
     unittest.main()
