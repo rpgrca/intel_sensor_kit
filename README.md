@@ -1,13 +1,16 @@
 # intel_sensor_kit
 
+[![Python package](https://github.com/rpgrca/intel_sensor_kit/actions/workflows/python.yml/badge.svg)](https://github.com/rpgrca/intel_sensor_kit/actions/workflows/python.yml)
+
 Local-first control for **BGH Smart Control Kit (HPA-4911)** air conditioners.
 
 No vendor cloud. No Home Assistant. The goal is a small, well-documented
-protocol library, a CLI, and eventually a home agent, Android app, and optional
-cloud relay.
+protocol library, a CLI, a home agent, an Android app, and an optional cloud
+relay.
 
 > **Status:** early development. The local UDP protocol has been validated
-> against real HPA-4911 hardware. The reusable library and CLI are next.
+> against real HPA-4911 hardware. The library, CLI, and local daemon are
+> implemented and unit-tested; the Android app and cloud relay are next.
 
 ## Why this exists
 
@@ -116,9 +119,12 @@ python3 -m venv .venv
 .venv/bin/python -m ruff check src tests
 ```
 
-Tests use a fake transport and never touch real hardware. The protocol and
-client layers are covered by unit tests; integration tests against a real kit
-will be added separately.
+Tests use a fake transport and never touch real hardware. The protocol,
+client, agent, API, and daemon layers are covered by unit tests; integration
+tests against a real kit will be added separately.
+
+CI runs Ruff and Pytest on Python 3.10–3.13, enforces 90% coverage, and uploads
+`coverage.xml` as an artifact.
 
 ## Protocol documentation
 
