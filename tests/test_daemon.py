@@ -158,6 +158,14 @@ class StubHistory:
         self.closed = True
 
 
+class StubEventBus:
+    def __init__(self) -> None:
+        self.events: list[dict[str, object]] = []
+
+    def publish(self, event: dict[str, object]) -> None:
+        self.events.append(event)
+
+
 def state(name: str, *, status: protocol.Status | None = STATUS, online: bool = True) -> KitState:
     return KitState(
         config=KitConfig(name=name, host="192.168.1.50", mac="ac:cf:23:77:fb:fe"),
@@ -177,6 +185,70 @@ class DaemonTests(unittest.TestCase):
 
         self.assertEqual(agent.ticks, [10.0])
         self.assertEqual(history.records, [("office", 10.0, True)])
+
+    def test_tick_publishes_status_changes(self) -> None:
+        agent = StubAgent()
+        agent.states["office"] = state("office")
+        history = StubHistory()
+        events = StubEventBus()
+        daemon = Daemon(
+            agent,
+            history,
+            clock=lambda: 10.0,
+            wall_clock=lambda: 1000.0,
+            event_bus=events,
+        )
+
+        daemon.tick_once()
+        self.assertEqual(
+            events.events,
+            [{"type": "update", "kit": "office", "timestamp": 1000.0}],
+        )
+
+        daemon.tick_once()
+        self.assertEqual(len(events.events), 1)
+
+        agent.states["office"].status = protocol.Status(
+            mode=protocol.MODE_OFF,
+            fan=protocol.FAN_LOW,
+            flags=0x00,
+            measured_temperature=24.3,
+            target_temperature=24.0,
+            timer_on_minutes=0,
+            timer_off_minutes=0,
+        )
+        daemon.tick_once()
+        self.assertEqual(len(events.events), 2)
+
+    def test_tick_publishes_online_changes(self) -> None:
+        agent = StubAgent()
+        agent.states["office"] = state("office", online=True)
+        history = StubHistory()
+        events = StubEventBus()
+        daemon = Daemon(
+            agent,
+            history,
+            clock=lambda: 10.0,
+            wall_clock=lambda: 1000.0,
+            event_bus=events,
+        )
+        daemon.tick_once()
+
+        agent.states["office"].online = False
+        daemon.tick_once()
+
+        self.assertEqual(len(events.events), 2)
+
+    def test_tick_does_not_publish_without_status(self) -> None:
+        agent = StubAgent()
+        agent.states["office"] = state("office", status=None)
+        history = StubHistory()
+        events = StubEventBus()
+        daemon = Daemon(agent, history, event_bus=events)
+
+        daemon.tick_once()
+
+        self.assertEqual(events.events, [])
 
     def test_tick_uses_wall_clock_for_history(self) -> None:
         agent = StubAgent()
@@ -291,6 +363,7 @@ class DaemonTests(unittest.TestCase):
         self.assertTrue(agent.closed)
         self.assertTrue(history.closed)
 
+    @patch("intel_sensor_kit.daemon.EventBus")
     @patch("intel_sensor_kit.daemon.make_server")
     @patch("intel_sensor_kit.daemon.Api")
     @patch("intel_sensor_kit.daemon.Daemon")
@@ -303,6 +376,7 @@ class DaemonTests(unittest.TestCase):
         daemon_cls: MagicMock,
         api_cls: MagicMock,
         make_server_fn: MagicMock,
+        event_bus_cls: MagicMock,
     ) -> None:
         config = DaemonConfig(
             kits=(KitConfig(name="office", host="192.168.1.50", mac="ac:cf:23:77:fb:fe"),),
@@ -321,11 +395,13 @@ class DaemonTests(unittest.TestCase):
             agent_cls.return_value,
             history_cls.return_value,
             tick_interval=0.5,
+            event_bus=event_bus_cls.return_value,
         )
         api_cls.assert_called_once_with(
             agent_cls.return_value,
             history_cls.return_value,
             token="secret",
+            event_bus=event_bus_cls.return_value,
         )
         make_server_fn.assert_called_once_with(api_cls.return_value, "127.0.0.1", 9999)
         self.assertIs(daemon_obj, daemon_cls.return_value)
@@ -377,6 +453,7 @@ class DaemonTests(unittest.TestCase):
             patch("intel_sensor_kit.daemon.HistoryStore") as history_cls,
             patch("intel_sensor_kit.daemon.Daemon") as daemon_cls,
             patch("intel_sensor_kit.daemon.Api") as api_cls,
+            patch("intel_sensor_kit.daemon.EventBus") as event_bus_cls,
             patch("intel_sensor_kit.daemon.make_server") as make_server_fn,
         ):
             build_runtime(config)
@@ -386,11 +463,13 @@ class DaemonTests(unittest.TestCase):
             agent_cls.return_value,
             history_cls.return_value,
             tick_interval=1.0,
+            event_bus=event_bus_cls.return_value,
         )
         api_cls.assert_called_once_with(
             agent_cls.return_value,
             history_cls.return_value,
             token=None,
+            event_bus=event_bus_cls.return_value,
         )
         make_server_fn.assert_called_once_with(api_cls.return_value, "127.0.0.1", 8787)
 

@@ -15,6 +15,7 @@ from urllib.parse import parse_qs, urlparse
 
 from . import protocol
 from .agent import Agent, KitState
+from .events import EventBus
 from .history import HistoryRecord, HistoryStore
 
 MODE_NAMES: dict[str, int] = {
@@ -53,10 +54,12 @@ class Api:
         history: HistoryStore,
         *,
         token: str | None = None,
+        event_bus: EventBus | None = None,
     ) -> None:
         self.agent = agent
         self.history = history
         self.token = token
+        self.event_bus = event_bus
 
     def handle(
         self,

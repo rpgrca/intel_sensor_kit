@@ -14,6 +14,7 @@ from typing import Protocol
 
 from .agent import Agent, KitConfig
 from .api import Api
+from .events import EventBus
 from .history import HistoryStore
 from .server import make_server
 
@@ -106,6 +107,7 @@ class Daemon:
         wall_clock: Callable[[], float] = time.time,
         tick_interval: float = 1.0,
         sleep: Callable[[float], None] = time.sleep,
+        event_bus: EventBus | None = None,
     ) -> None:
         self.agent = agent
         self.history = history
@@ -113,6 +115,7 @@ class Daemon:
         self._wall_clock = wall_clock
         self.tick_interval = tick_interval
         self._sleep = sleep
+        self.event_bus = event_bus
         self._last_signature: dict[str, tuple[object, ...]] = {}
 
     def tick_once(self, now: float | None = None) -> None:
@@ -146,6 +149,14 @@ class Daemon:
                 online=state.online,
             )
             self._last_signature[name] = signature
+            if self.event_bus is not None:
+                self.event_bus.publish(
+                    {
+                        "type": "update",
+                        "kit": name,
+                        "timestamp": wall_timestamp,
+                    }
+                )
 
     def run(
         self,
@@ -174,8 +185,19 @@ def build_runtime(config: DaemonConfig) -> tuple[Daemon, Api, ThreadingHTTPServe
     """Wire the agent, history, API, and HTTP server."""
     agent = Agent(config.kits)
     history = HistoryStore(config.db_path)
-    daemon = Daemon(agent, history, tick_interval=config.tick_interval)
-    api = Api(agent, history, token=config.api_token)
+    event_bus = EventBus()
+    daemon = Daemon(
+        agent,
+        history,
+        tick_interval=config.tick_interval,
+        event_bus=event_bus,
+    )
+    api = Api(
+        agent,
+        history,
+        token=config.api_token,
+        event_bus=event_bus,
+    )
     server = make_server(api, config.http_host, config.http_port)
     return daemon, api, server
 
