@@ -1,0 +1,304 @@
+"""Pure REST API handler.
+
+The handler is transport-independent: it takes a method, path, headers, and
+body and returns an ``ApiResponse``. The HTTP server wrapper is intentionally
+thin so the API can be unit-tested without sockets.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import Any
+from urllib.parse import parse_qs, urlparse
+
+from . import protocol
+from .agent import Agent, KitState
+from .history import HistoryRecord, HistoryStore
+
+MODE_NAMES: dict[str, int] = {
+    "off": protocol.MODE_OFF,
+    "cool": protocol.MODE_COOL,
+    "heat": protocol.MODE_HEAT,
+    "dry": protocol.MODE_DRY,
+    "fan": protocol.MODE_FAN,
+    "auto": protocol.MODE_AUTO,
+}
+FAN_NAMES: dict[str, int] = {
+    "low": protocol.FAN_LOW,
+    "medium": protocol.FAN_MEDIUM,
+    "high": protocol.FAN_HIGH,
+    "auto": protocol.FAN_AUTO,
+}
+MODE_LABELS = {value: name for name, value in MODE_NAMES.items()}
+FAN_LABELS = {value: name for name, value in FAN_NAMES.items()}
+
+
+@dataclass(frozen=True)
+class ApiResponse:
+    """Transport-independent HTTP response."""
+
+    status: int
+    body: bytes
+    content_type: str = "application/json"
+
+
+class Api:
+    """REST API over an Agent and a HistoryStore."""
+
+    def __init__(
+        self,
+        agent: Agent,
+        history: HistoryStore,
+        *,
+        token: str | None = None,
+    ) -> None:
+        self.agent = agent
+        self.history = history
+        self.token = token
+
+    def handle(
+        self,
+        method: str,
+        path: str,
+        headers: Mapping[str, str] | None = None,
+        body: bytes = b"",
+    ) -> ApiResponse:
+        """Handle one request."""
+        method = method.upper()
+        parsed = urlparse(path)
+        segments = [segment for segment in parsed.path.split("/") if segment]
+
+        if method == "GET" and segments == ["health"]:
+            return _json(200, {"ok": True, "kits": len(self.agent.states)})
+
+        if not self._authorized(headers):
+            return _error(401, "unauthorized")
+
+        payload: dict[str, Any] | None = None
+        if method == "POST" and body:
+            try:
+                decoded = json.loads(body)
+            except json.JSONDecodeError:
+                return _error(400, "invalid JSON")
+            if not isinstance(decoded, dict):
+                return _error(400, "JSON body must be an object")
+            payload = decoded
+
+        if method == "GET" and segments == ["kits"]:
+            return _json(
+                200,
+                {"kits": [_state_dict(state) for state in self.agent.states.values()]},
+            )
+
+        if len(segments) >= 2 and segments[0] == "kits":
+            name = segments[1]
+            try:
+                state = self.agent.states[name]
+            except KeyError:
+                return _error(404, "kit not found")
+
+            if method == "GET" and len(segments) == 2:
+                return _json(200, _state_dict(state))
+
+            if method == "GET" and len(segments) == 3 and segments[2] == "history":
+                query = parse_qs(parsed.query)
+                raw_limit = query.get("limit", ["100"])[0]
+                try:
+                    limit = int(raw_limit)
+                except ValueError:
+                    return _error(400, "invalid limit")
+                if limit < 1:
+                    return _error(400, "invalid limit")
+                limit = min(limit, 1000)
+                rows = self.history.recent(name, limit=limit)
+                return _json(200, {"history": [_history_dict(row) for row in rows]})
+
+            if method == "GET" and len(segments) == 3 and segments[2] == "ir":
+                return _json(
+                    200,
+                    {"ir": _ir_dict(state.ir_status) if state.ir_status else None},
+                )
+
+            if method == "POST" and len(segments) == 3:
+                action = segments[2]
+                if action == "on":
+                    return _command(self.agent.turn_on(name))
+                if action == "off":
+                    return _command(self.agent.turn_off(name))
+                if action == "mode":
+                    return self._mode(name, payload)
+                if action == "temperature":
+                    return self._temperature(name, payload)
+                if action == "fan":
+                    return self._fan(name, payload)
+
+        return _error(404, "not found")
+
+    def _mode(self, name: str, payload: dict[str, Any] | None) -> ApiResponse:
+        if not payload or "mode" not in payload:
+            return _error(400, "mode is required")
+        try:
+            mode = _parse_mode(payload["mode"])
+            kwargs: dict[str, Any] = {}
+            if "fan" in payload:
+                kwargs["fan"] = _parse_fan(payload["fan"])
+            if "flags" in payload:
+                kwargs["flags"] = _parse_flags(payload["flags"])
+            if "temperature" in payload:
+                kwargs["temperature"] = _parse_temperature(payload["temperature"])
+        except (TypeError, ValueError) as err:
+            return _error(400, str(err))
+
+        return _command(self.agent.set_mode(name, mode, **kwargs))
+
+    def _temperature(self, name: str, payload: dict[str, Any] | None) -> ApiResponse:
+        if not payload or "temperature" not in payload:
+            return _error(400, "temperature is required")
+        try:
+            temperature = _parse_temperature(payload["temperature"])
+        except (TypeError, ValueError) as err:
+            return _error(400, str(err))
+        return _command(self.agent.set_temperature(name, temperature))
+
+    def _fan(self, name: str, payload: dict[str, Any] | None) -> ApiResponse:
+        if not payload or "fan" not in payload:
+            return _error(400, "fan is required")
+        try:
+            fan = _parse_fan(payload["fan"])
+        except (TypeError, ValueError) as err:
+            return _error(400, str(err))
+        return _command(self.agent.set_fan(name, fan))
+
+    def _authorized(self, headers: Mapping[str, str] | None) -> bool:
+        if self.token is None:
+            return True
+
+        lowered = {key.lower(): value for key, value in (headers or {}).items()}
+        authorization = lowered.get("authorization", "")
+        if authorization.lower().startswith("bearer "):
+            provided = authorization[7:].strip()
+        else:
+            provided = lowered.get("x-api-token", "")
+        return provided == self.token
+
+
+def _command(result: bool) -> ApiResponse:
+    if not result:
+        return _error(500, "command failed")
+    return _json(200, {"ok": True})
+
+
+def _state_dict(state: KitState) -> dict[str, Any]:
+    return {
+        "name": state.config.name,
+        "host": state.config.host,
+        "mac": protocol.format_mac(protocol.parse_mac(state.config.mac)),
+        "model": state.model,
+        "firmware": state.firmware,
+        "online": state.online,
+        "last_seen": state.last_seen,
+        "last_subscribe": state.last_subscribe,
+        "last_poll": state.last_poll,
+        "failures": state.failures,
+        "last_error": state.last_error,
+        "status": _status_dict(state.status) if state.status else None,
+        "ir": _ir_dict(state.ir_status) if state.ir_status else None,
+    }
+
+
+def _status_dict(status: protocol.Status) -> dict[str, Any]:
+    return {
+        "mode": MODE_LABELS.get(status.mode, f"unknown({status.mode})"),
+        "mode_raw": status.mode,
+        "fan": FAN_LABELS.get(status.fan, f"unknown({status.fan})"),
+        "fan_raw": status.fan,
+        "flags": status.flags,
+        "is_on": status.is_on,
+        "measured_temperature": status.measured_temperature,
+        "target_temperature": status.target_temperature,
+        "timer_on_minutes": status.timer_on_minutes,
+        "timer_off_minutes": status.timer_off_minutes,
+    }
+
+
+def _ir_dict(status: protocol.IRStatus) -> dict[str, Any]:
+    return {
+        "rssi": status.rssi,
+        "battery": status.battery,
+        "ir_mac": status.ir_mac,
+    }
+
+
+def _history_dict(row: HistoryRecord) -> dict[str, Any]:
+    return {
+        "timestamp": row.timestamp,
+        "kit": row.kit,
+        "online": row.online,
+        "mode": MODE_LABELS.get(row.mode, f"unknown({row.mode})"),
+        "mode_raw": row.mode,
+        "fan": FAN_LABELS.get(row.fan, f"unknown({row.fan})"),
+        "fan_raw": row.fan,
+        "flags": row.flags,
+        "measured_temperature": row.measured_temperature,
+        "target_temperature": row.target_temperature,
+        "timer_on_minutes": row.timer_on_minutes,
+        "timer_off_minutes": row.timer_off_minutes,
+    }
+
+
+def _parse_mode(value: object) -> int:
+    if isinstance(value, bool):
+        raise TypeError("invalid mode")
+    if isinstance(value, int):
+        if value not in MODE_LABELS:
+            raise ValueError("invalid mode")
+        return value
+    if isinstance(value, str):
+        try:
+            return MODE_NAMES[value]
+        except KeyError as err:
+            raise ValueError("invalid mode") from err
+    raise ValueError("invalid mode")
+
+
+def _parse_fan(value: object) -> int:
+    if isinstance(value, bool):
+        raise TypeError("invalid fan")
+    if isinstance(value, int):
+        if value not in FAN_LABELS:
+            raise ValueError("invalid fan")
+        return value
+    if isinstance(value, str):
+        try:
+            return FAN_NAMES[value]
+        except KeyError as err:
+            raise ValueError("invalid fan") from err
+    raise ValueError("invalid fan")
+
+
+def _parse_flags(value: object) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise TypeError("invalid flags")
+    if not 0 <= value <= 0xFF:
+        raise ValueError("invalid flags")
+    return value
+
+
+def _parse_temperature(value: object) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise TypeError("invalid temperature")
+    return float(value)
+
+
+def _json(status: int, data: object) -> ApiResponse:
+    return ApiResponse(
+        status=status,
+        body=json.dumps(data).encode("utf-8"),
+        content_type="application/json",
+    )
+
+
+def _error(status: int, message: str) -> ApiResponse:
+    return _json(status, {"error": message})

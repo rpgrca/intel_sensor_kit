@@ -1,0 +1,332 @@
+"""Unit tests for the pure REST API handler."""
+
+from __future__ import annotations
+
+import json
+import unittest
+
+from intel_sensor_kit import protocol
+from intel_sensor_kit.agent import KitConfig, KitState
+from intel_sensor_kit.api import Api, ApiResponse
+from intel_sensor_kit.history import HistoryRecord
+
+HOST = "192.168.1.50"
+MAC = bytes.fromhex("accf2377fbfe")
+TOKEN = "secret"
+STATUS = protocol.Status(
+    mode=protocol.MODE_COOL,
+    fan=protocol.FAN_MEDIUM,
+    flags=0x10,
+    measured_temperature=24.3,
+    target_temperature=24.0,
+    timer_on_minutes=0,
+    timer_off_minutes=0,
+)
+IR_STATUS = protocol.IRStatus(rssi=71, battery=3723, ir_mac="fe:46:10:3e:8b:aa")
+HISTORY_ROW = HistoryRecord(
+    timestamp=1.0,
+    kit="office",
+    online=True,
+    mode=protocol.MODE_COOL,
+    fan=protocol.FAN_MEDIUM,
+    flags=0x10,
+    measured_temperature=24.3,
+    target_temperature=24.0,
+    timer_on_minutes=0,
+    timer_off_minutes=0,
+)
+
+
+def make_state(
+    name: str = "office",
+    *,
+    status: protocol.Status | None = STATUS,
+    ir_status: protocol.IRStatus | None = IR_STATUS,
+    online: bool = True,
+) -> KitState:
+    return KitState(
+        config=KitConfig(name=name, host=HOST, mac=MAC),
+        status=status,
+        ir_status=ir_status,
+        model="HPA-4911",
+        firmware="1.0.0.17",
+        online=online,
+        last_seen=1.0,
+    )
+
+
+class StubAgent:
+    def __init__(self, states: dict[str, KitState] | None = None) -> None:
+        self.states = states or {"office": make_state()}
+        self.calls: list[tuple[object, ...]] = []
+        self.result = True
+
+    def turn_on(self, name: str) -> bool:
+        self.calls.append(("turn_on", name))
+        return self.result
+
+    def turn_off(self, name: str) -> bool:
+        self.calls.append(("turn_off", name))
+        return self.result
+
+    def set_mode(self, name: str, mode: int, **kwargs: object) -> bool:
+        self.calls.append(("set_mode", name, mode, kwargs))
+        return self.result
+
+    def set_temperature(self, name: str, temperature: float) -> bool:
+        self.calls.append(("set_temperature", name, temperature))
+        return self.result
+
+    def set_fan(self, name: str, fan: int) -> bool:
+        self.calls.append(("set_fan", name, fan))
+        return self.result
+
+
+class StubHistory:
+    def __init__(self, rows: list[HistoryRecord] | None = None) -> None:
+        self.rows = rows if rows is not None else [HISTORY_ROW]
+        self.calls: list[tuple[str | None, int]] = []
+
+    def recent(self, kit: str | None = None, limit: int = 100) -> list[HistoryRecord]:
+        self.calls.append((kit, limit))
+        return self.rows[:limit]
+
+
+class ApiTests(unittest.TestCase):
+    def make_api(
+        self,
+        *,
+        token: str | None = TOKEN,
+        agent: StubAgent | None = None,
+        history: StubHistory | None = None,
+    ) -> tuple[Api, StubAgent, StubHistory]:
+        agent = agent or StubAgent()
+        history = history or StubHistory()
+        return Api(agent, history, token=token), agent, history
+
+    def call(
+        self,
+        api: Api,
+        method: str,
+        path: str,
+        *,
+        headers: dict[str, str] | None = None,
+        payload: object | None = None,
+        token: str | None = TOKEN,
+    ) -> tuple[ApiResponse, object]:
+        actual_headers = dict(headers or {})
+        if token is not None and "authorization" not in {
+            key.lower() for key in actual_headers
+        }:
+            actual_headers["Authorization"] = f"Bearer {token}"
+        body = b"" if payload is None else json.dumps(payload).encode("utf-8")
+        response = api.handle(method, path, actual_headers, body)
+        return response, json.loads(response.body)
+
+    def test_health_is_open(self) -> None:
+        api, _, _ = self.make_api()
+
+        response, data = self.call(api, "GET", "/health", token=None)
+
+        self.assertEqual(response.status, 200)
+        self.assertTrue(data["ok"])
+        self.assertEqual(data["kits"], 1)
+
+    def test_auth_required(self) -> None:
+        api, _, _ = self.make_api()
+
+        response, data = self.call(api, "GET", "/kits", token=None)
+        self.assertEqual(response.status, 401)
+        self.assertEqual(data["error"], "unauthorized")
+
+        response, _ = self.call(api, "GET", "/kits", headers={"X-API-Token": TOKEN}, token=None)
+        self.assertEqual(response.status, 200)
+
+    def test_no_token_configured_allows_access(self) -> None:
+        api, _, _ = self.make_api(token=None)
+
+        response, _ = self.call(api, "GET", "/kits", token=None)
+
+        self.assertEqual(response.status, 200)
+
+    def test_list_and_get_kits(self) -> None:
+        api, _, _ = self.make_api()
+
+        response, data = self.call(api, "GET", "/kits")
+        self.assertEqual(response.status, 200)
+        kit = data["kits"][0]
+        self.assertEqual(kit["name"], "office")
+        self.assertEqual(kit["host"], HOST)
+        self.assertEqual(kit["mac"], "ac:cf:23:77:fb:fe")
+        self.assertEqual(kit["model"], "HPA-4911")
+        self.assertEqual(kit["status"]["mode"], "cool")
+        self.assertEqual(kit["ir"]["rssi"], 71)
+
+        response, data = self.call(api, "GET", "/kits/office")
+        self.assertEqual(response.status, 200)
+        self.assertEqual(data["name"], "office")
+
+    def test_get_unknown_kit(self) -> None:
+        api, _, _ = self.make_api()
+
+        response, data = self.call(api, "GET", "/kits/missing")
+
+        self.assertEqual(response.status, 404)
+        self.assertEqual(data["error"], "kit not found")
+
+    def test_turn_on_and_off(self) -> None:
+        api, agent, _ = self.make_api()
+
+        response, data = self.call(api, "POST", "/kits/office/on")
+        self.assertEqual(response.status, 200)
+        self.assertTrue(data["ok"])
+        self.assertIn(("turn_on", "office"), agent.calls)
+
+        response, _ = self.call(api, "POST", "/kits/office/off")
+        self.assertEqual(response.status, 200)
+        self.assertIn(("turn_off", "office"), agent.calls)
+
+    def test_command_failure_returns_500(self) -> None:
+        agent = StubAgent()
+        agent.result = False
+        api, _, _ = self.make_api(agent=agent)
+
+        response, data = self.call(api, "POST", "/kits/office/on")
+
+        self.assertEqual(response.status, 500)
+        self.assertEqual(data["error"], "command failed")
+
+    def test_set_mode_with_names(self) -> None:
+        api, agent, _ = self.make_api()
+
+        response, data = self.call(
+            api,
+            "POST",
+            "/kits/office/mode",
+            payload={
+                "mode": "cool",
+                "fan": "high",
+                "flags": 0x18,
+                "temperature": 24.5,
+            },
+        )
+
+        self.assertEqual(response.status, 200)
+        self.assertTrue(data["ok"])
+        self.assertEqual(
+            agent.calls[-1],
+            (
+                "set_mode",
+                "office",
+                protocol.MODE_COOL,
+                {"fan": protocol.FAN_HIGH, "flags": 0x18, "temperature": 24.5},
+            ),
+        )
+
+    def test_set_mode_with_raw_values(self) -> None:
+        api, agent, _ = self.make_api()
+
+        response, _ = self.call(
+            api,
+            "POST",
+            "/kits/office/mode",
+            payload={"mode": protocol.MODE_HEAT, "fan": protocol.FAN_LOW},
+        )
+
+        self.assertEqual(response.status, 200)
+        self.assertEqual(agent.calls[-1][2], protocol.MODE_HEAT)
+        self.assertEqual(agent.calls[-1][3], {"fan": protocol.FAN_LOW})
+
+    def test_set_mode_validation(self) -> None:
+        api, _, _ = self.make_api()
+
+        for payload in (
+            {},
+            {"mode": "invalid"},
+            {"mode": "cool", "fan": "invalid"},
+            {"mode": "cool", "flags": 999},
+            {"mode": "cool", "temperature": "warm"},
+        ):
+            with self.subTest(payload=payload):
+                response, _ = self.call(
+                    api,
+                    "POST",
+                    "/kits/office/mode",
+                    payload=payload,
+                )
+                self.assertEqual(response.status, 400)
+
+    def test_invalid_json_returns_400(self) -> None:
+        api, _, _ = self.make_api()
+
+        response = api.handle(
+            "POST",
+            "/kits/office/on",
+            {"Authorization": f"Bearer {TOKEN}"},
+            b"{not-json",
+        )
+
+        self.assertEqual(response.status, 400)
+
+    def test_temperature_endpoint(self) -> None:
+        api, agent, _ = self.make_api()
+
+        response, _ = self.call(
+            api,
+            "POST",
+            "/kits/office/temperature",
+            payload={"temperature": 25.5},
+        )
+        self.assertEqual(response.status, 200)
+        self.assertIn(("set_temperature", "office", 25.5), agent.calls)
+
+        response, _ = self.call(api, "POST", "/kits/office/temperature", payload={})
+        self.assertEqual(response.status, 400)
+
+    def test_fan_endpoint(self) -> None:
+        api, agent, _ = self.make_api()
+
+        response, _ = self.call(
+            api,
+            "POST",
+            "/kits/office/fan",
+            payload={"fan": "high"},
+        )
+        self.assertEqual(response.status, 200)
+        self.assertIn(("set_fan", "office", protocol.FAN_HIGH), agent.calls)
+
+        response, _ = self.call(api, "POST", "/kits/office/fan", payload={})
+        self.assertEqual(response.status, 400)
+
+    def test_history_endpoint(self) -> None:
+        api, _, history = self.make_api()
+
+        response, data = self.call(api, "GET", "/kits/office/history?limit=10")
+
+        self.assertEqual(response.status, 200)
+        self.assertEqual(data["history"][0]["kit"], "office")
+        self.assertEqual(history.calls[-1], ("office", 10))
+
+        response, _ = self.call(api, "GET", "/kits/office/history?limit=bad")
+        self.assertEqual(response.status, 400)
+
+    def test_ir_endpoint(self) -> None:
+        api, _, _ = self.make_api()
+
+        response, data = self.call(api, "GET", "/kits/office/ir")
+
+        self.assertEqual(response.status, 200)
+        self.assertEqual(data["ir"]["rssi"], 71)
+        self.assertEqual(data["ir"]["battery"], 3723)
+
+    def test_unknown_path(self) -> None:
+        api, _, _ = self.make_api()
+
+        response, data = self.call(api, "GET", "/nope")
+
+        self.assertEqual(response.status, 404)
+        self.assertEqual(data["error"], "not found")
+
+
+if __name__ == "__main__":
+    unittest.main()
