@@ -19,10 +19,19 @@ the browser's `localStorage`. Open `http://127.0.0.1:8787/` on the same machine.
 To reach it from another device, set `http.host` to `0.0.0.0` and use
 `http://<machine-ip>:8787/`. Keep this on a trusted network or behind a VPN.
 
+## Swagger UI
+
+Open `http://127.0.0.1:8787/docs`. Click **Authorize** and enter the API token
+to use `Try it out`. The raw spec is at `/openapi.json` and can be imported into
+Postman, Insomnia, or another OpenAPI client.
+
+The Swagger UI page loads its JS/CSS from the unpkg CDN, so it requires internet
+access. The API itself and the built-in `/` page do not.
+
 ## Authentication
 
 If `api_token` is set in the config, every endpoint except `/`, `/index.html`,
-and `/health` requires one of:
+`/docs`, `/openapi.json`, and `/health` requires one of:
 
 ```http
 Authorization: Bearer <api_token>
@@ -50,6 +59,8 @@ the internet.
 | Method | Path | Description |
 |---|---|---|
 | GET | `/` | Browser UI (no auth) |
+| GET | `/docs` | Swagger UI (no auth; loads from CDN) |
+| GET | `/openapi.json` | OpenAPI 3 document (no auth) |
 | GET | `/health` | Liveness and kit count (no auth) |
 | GET | `/kits` | All kit states |
 | GET | `/kits/{name}` | One kit state |

@@ -136,6 +136,24 @@ To use the UI from another device on the same LAN, change `http.host` in the
 config to `0.0.0.0`, restart the daemon, and open
 `http://<machine-ip>:8787/`. Do this only on a trusted network or behind a VPN.
 
+## Swagger API docs
+
+With the daemon running:
+
+```text
+http://127.0.0.1:8787/docs
+```
+
+The raw OpenAPI document is at:
+
+```text
+http://127.0.0.1:8787/openapi.json
+```
+
+Click **Authorize** in Swagger UI and enter the API token for protected
+endpoints. The page loads Swagger UI from the unpkg CDN, so it needs internet
+access. If you are offline, use the built-in `/` page or `docs/API.md`.
+
 ## Development
 
 ```bash
