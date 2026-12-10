@@ -26,6 +26,7 @@ class KitConfig:
     poll_interval: float = 5.0
     subscribe_interval: float = 120.0
     offline_after: float = 15.0
+    ir_interval: float = 300.0
 
 
 @dataclass
@@ -41,6 +42,7 @@ class KitState:
     last_seen: float | None = None
     last_subscribe: float | None = None
     last_poll: float | None = None
+    last_ir_query: float | None = None
     last_error: str | None = None
     failures: int = 0
 
@@ -208,6 +210,31 @@ class Agent:
         sent = self._send_poll(state)
         state.last_poll = self._now(None)
         return sent
+
+    def enumerate(self, name: str) -> bool:
+        """Send an enumeration request for one kit."""
+        state = self.get_state(name)
+        return self._send_join(state, protocol.JOIN_ENUMERATE_ALL)
+
+    def enumerate_all(self) -> int:
+        """Send an enumeration request to every kit."""
+        return sum(
+            1
+            for state in self._kits.values()
+            if self._send_join(state, protocol.JOIN_ENUMERATE_ALL)
+        )
+
+    def query_ir(self, name: str) -> bool:
+        """Ask one kit to report its IR-unit status."""
+        return self._send_custom(name, protocol.CUSTOM_IR_STATUS, b"\x1e")
+
+    def query_ir_all(self) -> int:
+        """Ask every kit to report its IR-unit status."""
+        return sum(
+            1
+            for name in self._kits
+            if self._send_custom(name, protocol.CUSTOM_IR_STATUS, b"\x1e")
+        )
 
     def set_mode(
         self,

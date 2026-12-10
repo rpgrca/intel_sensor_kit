@@ -39,6 +39,7 @@ CONFIG = {
             "poll_interval": 10.0,
             "subscribe_interval": 60.0,
             "offline_after": 20.0,
+            "ir_interval": 120.0,
         },
     ],
 }
@@ -79,6 +80,7 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(config.kits[1].poll_interval, 10.0)
         self.assertEqual(config.kits[1].subscribe_interval, 60.0)
         self.assertEqual(config.kits[1].offline_after, 20.0)
+        self.assertEqual(config.kits[1].ir_interval, 120.0)
 
     def test_load_config_defaults(self) -> None:
         config = load_config(
@@ -103,6 +105,7 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(config.kits[0].poll_interval, 5.0)
         self.assertEqual(config.kits[0].subscribe_interval, 120.0)
         self.assertEqual(config.kits[0].offline_after, 15.0)
+        self.assertEqual(config.kits[0].ir_interval, 300.0)
 
     def test_load_config_requires_kits(self) -> None:
         with self.assertRaises(ValueError):
@@ -130,10 +133,20 @@ class StubAgent:
     def __init__(self) -> None:
         self.states: dict[str, KitState] = {}
         self.ticks: list[float | None] = []
+        self.enumerations = 0
+        self.ir_queries: list[str] = []
         self.closed = False
 
     def tick(self, now: float | None = None) -> None:
         self.ticks.append(now)
+
+    def enumerate_all(self) -> int:
+        self.enumerations += 1
+        return len(self.states)
+
+    def query_ir(self, name: str) -> bool:
+        self.ir_queries.append(name)
+        return True
 
     def close(self) -> None:
         self.closed = True
@@ -185,6 +198,40 @@ class DaemonTests(unittest.TestCase):
 
         self.assertEqual(agent.ticks, [10.0])
         self.assertEqual(history.records, [("office", 10.0, True)])
+
+    def test_tick_enumerates_only_on_first_tick(self) -> None:
+        agent = StubAgent()
+        agent.states["office"] = state("office")
+        history = StubHistory()
+        daemon = Daemon(agent, history, clock=lambda: 10.0, wall_clock=lambda: 1000.0)
+
+        daemon.tick_once()
+        daemon.tick_once()
+
+        self.assertEqual(agent.enumerations, 1)
+
+    def test_tick_queries_ir_on_first_tick_and_interval(self) -> None:
+        now = {"value": 10.0}
+        agent = StubAgent()
+        agent.states["office"] = state("office")
+        history = StubHistory()
+        daemon = Daemon(
+            agent,
+            history,
+            clock=lambda: now["value"],
+            wall_clock=lambda: 1000.0,
+        )
+
+        daemon.tick_once()
+        self.assertEqual(agent.ir_queries, ["office"])
+
+        now["value"] = 309.9
+        daemon.tick_once()
+        self.assertEqual(agent.ir_queries, ["office"])
+
+        now["value"] = 310.1
+        daemon.tick_once()
+        self.assertEqual(agent.ir_queries, ["office", "office"])
 
     def test_tick_publishes_status_changes(self) -> None:
         agent = StubAgent()

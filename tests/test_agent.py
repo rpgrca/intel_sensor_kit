@@ -221,6 +221,72 @@ class AgentPacketTests(unittest.TestCase):
         self.assertEqual(agent.states["office"].ir_status.rssi, 71)  # type: ignore[union-attr]
 
 
+class AgentEnumerationTests(unittest.TestCase):
+    def test_enumerate_sends_join_enumerate_all(self) -> None:
+        transport = FakeTransport()
+        agent = Agent([config()], transport=transport, clock=Clock(0.0))
+
+        self.assertTrue(agent.enumerate("office"))
+
+        request, address = transport.sent[-1]
+        self.assertEqual(address, (HOST, 20910))
+        self.assertEqual(request[7:13], MAC)
+        self.assertEqual(request[16], protocol.CMD_JOIN)
+        self.assertEqual(request[17], protocol.JOIN_ENUMERATE_ALL)
+
+    def test_enumerate_all_targets_every_kit(self) -> None:
+        transport = FakeTransport()
+        agent = Agent(
+            [
+                config(name="office", host=HOST, mac=MAC),
+                config(name="kitchen", host=HOST2, mac=MAC2),
+            ],
+            transport=transport,
+        )
+
+        self.assertEqual(agent.enumerate_all(), 2)
+
+        self.assertEqual(
+            [address for _, address in transport.sent],
+            [(HOST, 20910), (HOST2, 20910)],
+        )
+
+    def test_enumerate_unknown_kit_raises(self) -> None:
+        agent = Agent([config()], transport=FakeTransport())
+
+        with self.assertRaises(KeyError):
+            agent.enumerate("missing")
+
+    def test_query_ir_sends_custom_92(self) -> None:
+        transport = FakeTransport()
+        agent = Agent([config()], transport=transport)
+
+        self.assertTrue(agent.query_ir("office"))
+
+        request, address = transport.sent[-1]
+        self.assertEqual(address, (HOST, 20910))
+        self.assertEqual(request[16], protocol.CMD_CUSTOM)
+        self.assertEqual(request[17], protocol.CUSTOM_IR_STATUS)
+        self.assertEqual(request[18], 30)
+
+    def test_query_ir_all_targets_every_kit(self) -> None:
+        transport = FakeTransport()
+        agent = Agent(
+            [
+                config(name="office", host=HOST, mac=MAC),
+                config(name="kitchen", host=HOST2, mac=MAC2),
+            ],
+            transport=transport,
+        )
+
+        self.assertEqual(agent.query_ir_all(), 2)
+
+        self.assertEqual(
+            [address for _, address in transport.sent],
+            [(HOST, 20910), (HOST2, 20910)],
+        )
+
+
 class AgentControlTests(unittest.TestCase):
     def make_agent(self) -> tuple[Agent, FakeTransport]:
         transport = FakeTransport()

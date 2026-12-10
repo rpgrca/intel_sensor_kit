@@ -70,6 +70,7 @@ def load_config(path: str | Path) -> DaemonConfig:
                 poll_interval=float(raw_kit.get("poll_interval", 5.0)),
                 subscribe_interval=float(raw_kit.get("subscribe_interval", 120.0)),
                 offline_after=float(raw_kit.get("offline_after", 15.0)),
+                ir_interval=float(raw_kit.get("ir_interval", 300.0)),
             )
         )
 
@@ -117,11 +118,25 @@ class Daemon:
         self._sleep = sleep
         self.event_bus = event_bus
         self._last_signature: dict[str, tuple[object, ...]] = {}
+        self._enumerated = False
 
     def tick_once(self, now: float | None = None) -> None:
         """Run one agent tick and persist changed statuses."""
         timestamp = self._clock() if now is None else now
         wall_timestamp = self._wall_clock()
+
+        if not self._enumerated:
+            self.agent.enumerate_all()
+            self._enumerated = True
+
+        for name, state in self.agent.states.items():
+            if (
+                state.last_ir_query is None
+                or timestamp - state.last_ir_query >= state.config.ir_interval
+            ):
+                self.agent.query_ir(name)
+                state.last_ir_query = timestamp
+
         self.agent.tick(timestamp)
 
         for name, state in self.agent.states.items():
