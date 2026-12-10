@@ -1,0 +1,287 @@
+"""Unit tests for daemon configuration and the tick/history loop."""
+
+from __future__ import annotations
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from intel_sensor_kit import protocol
+from intel_sensor_kit.agent import KitConfig, KitState
+from intel_sensor_kit.daemon import Daemon, DaemonConfig, load_config
+from intel_sensor_kit.history import HistoryRecord
+
+CONFIG = {
+    "api_token": "secret",
+    "db_path": "history.sqlite3",
+    "http": {"host": "127.0.0.1", "port": 8787},
+    "tick_interval": 1.0,
+    "kits": [
+        {
+            "name": "office",
+            "host": "192.168.1.50",
+            "mac": "ac:cf:23:77:fb:fe",
+        },
+        {
+            "name": "kitchen",
+            "host": "192.168.1.51",
+            "mac": "ac:cf:23:77:e6:5e",
+            "poll_interval": 10.0,
+            "subscribe_interval": 60.0,
+            "offline_after": 20.0,
+        },
+    ],
+}
+
+STATUS = protocol.Status(
+    mode=protocol.MODE_COOL,
+    fan=protocol.FAN_MEDIUM,
+    flags=0x10,
+    measured_temperature=24.3,
+    target_temperature=24.0,
+    timer_on_minutes=0,
+    timer_off_minutes=0,
+)
+
+
+class ConfigTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+
+    def write(self, data: object) -> Path:
+        path = Path(self.tmp.name) / "config.json"
+        path.write_text(json.dumps(data), encoding="utf-8")
+        return path
+
+    def test_load_config(self) -> None:
+        config = load_config(self.write(CONFIG))
+
+        self.assertIsInstance(config, DaemonConfig)
+        self.assertEqual(config.api_token, "secret")
+        self.assertEqual(config.db_path, "history.sqlite3")
+        self.assertEqual(config.http_host, "127.0.0.1")
+        self.assertEqual(config.http_port, 8787)
+        self.assertEqual(config.tick_interval, 1.0)
+        self.assertEqual(len(config.kits), 2)
+        self.assertEqual(config.kits[0].name, "office")
+        self.assertEqual(config.kits[0].host, "192.168.1.50")
+        self.assertEqual(config.kits[1].poll_interval, 10.0)
+        self.assertEqual(config.kits[1].subscribe_interval, 60.0)
+        self.assertEqual(config.kits[1].offline_after, 20.0)
+
+    def test_load_config_defaults(self) -> None:
+        config = load_config(
+            self.write(
+                {
+                    "kits": [
+                        {
+                            "name": "office",
+                            "host": "192.168.1.50",
+                            "mac": "ac:cf:23:77:fb:fe",
+                        }
+                    ]
+                }
+            )
+        )
+
+        self.assertIsNone(config.api_token)
+        self.assertEqual(config.db_path, "intel_sensor_kit.sqlite3")
+        self.assertEqual(config.http_host, "127.0.0.1")
+        self.assertEqual(config.http_port, 8787)
+        self.assertEqual(config.tick_interval, 1.0)
+        self.assertEqual(config.kits[0].poll_interval, 5.0)
+        self.assertEqual(config.kits[0].subscribe_interval, 120.0)
+        self.assertEqual(config.kits[0].offline_after, 15.0)
+
+    def test_load_config_requires_kits(self) -> None:
+        with self.assertRaises(ValueError):
+            load_config(self.write({}))
+
+    def test_load_config_rejects_duplicate_names(self) -> None:
+        data = dict(CONFIG)
+        data["kits"] = [CONFIG["kits"][0], CONFIG["kits"][0]]
+        with self.assertRaises(ValueError):
+            load_config(self.write(data))
+
+    def test_load_config_rejects_missing_kit_fields(self) -> None:
+        data = {"kits": [{"name": "office"}]}
+        with self.assertRaises(ValueError):
+            load_config(self.write(data))
+
+    def test_load_config_rejects_invalid_json(self) -> None:
+        path = Path(self.tmp.name) / "broken.json"
+        path.write_text("{not-json", encoding="utf-8")
+        with self.assertRaises(ValueError):
+            load_config(path)
+
+
+class StubAgent:
+    def __init__(self) -> None:
+        self.states: dict[str, KitState] = {}
+        self.ticks: list[float | None] = []
+        self.closed = False
+
+    def tick(self, now: float | None = None) -> None:
+        self.ticks.append(now)
+
+    def close(self) -> None:
+        self.closed = True
+
+
+class StubHistory:
+    def __init__(self) -> None:
+        self.records: list[tuple[str, float, bool]] = []
+        self.closed = False
+
+    def record(
+        self,
+        kit: str,
+        status: protocol.Status,
+        *,
+        timestamp: float,
+        online: bool = True,
+    ) -> None:
+        self.records.append((kit, timestamp, online))
+
+    def close(self) -> None:
+        self.closed = True
+
+
+def state(name: str, *, status: protocol.Status | None = STATUS, online: bool = True) -> KitState:
+    return KitState(
+        config=KitConfig(name=name, host="192.168.1.50", mac="ac:cf:23:77:fb:fe"),
+        status=status,
+        online=online,
+    )
+
+
+class DaemonTests(unittest.TestCase):
+    def test_tick_records_first_status(self) -> None:
+        agent = StubAgent()
+        agent.states["office"] = state("office")
+        history = StubHistory()
+        daemon = Daemon(agent, history, clock=lambda: 10.0)
+
+        daemon.tick_once()
+
+        self.assertEqual(agent.ticks, [10.0])
+        self.assertEqual(history.records, [("office", 10.0, True)])
+
+    def test_tick_does_not_duplicate_unchanged_status(self) -> None:
+        agent = StubAgent()
+        agent.states["office"] = state("office")
+        history = StubHistory()
+        daemon = Daemon(agent, history, clock=lambda: 10.0)
+
+        daemon.tick_once()
+        daemon.tick_once()
+
+        self.assertEqual(len(history.records), 1)
+
+    def test_tick_records_on_status_change(self) -> None:
+        agent = StubAgent()
+        agent.states["office"] = state("office")
+        history = StubHistory()
+        daemon = Daemon(agent, history, clock=lambda: 10.0)
+        daemon.tick_once()
+
+        agent.states["office"].status = protocol.Status(
+            mode=protocol.MODE_OFF,
+            fan=protocol.FAN_LOW,
+            flags=0x00,
+            measured_temperature=24.3,
+            target_temperature=24.0,
+            timer_on_minutes=0,
+            timer_off_minutes=0,
+        )
+        daemon.tick_once()
+
+        self.assertEqual(len(history.records), 2)
+
+    def test_tick_records_when_online_changes(self) -> None:
+        agent = StubAgent()
+        agent.states["office"] = state("office", online=True)
+        history = StubHistory()
+        daemon = Daemon(agent, history, clock=lambda: 10.0)
+        daemon.tick_once()
+
+        agent.states["office"].online = False
+        daemon.tick_once()
+
+        self.assertEqual(history.records[-1], ("office", 10.0, False))
+
+    def test_tick_skips_kits_without_status(self) -> None:
+        agent = StubAgent()
+        agent.states["office"] = state("office", status=None)
+        history = StubHistory()
+        daemon = Daemon(agent, history)
+
+        daemon.tick_once()
+
+        self.assertEqual(history.records, [])
+
+    def test_run_ticks_and_sleeps(self) -> None:
+        agent = StubAgent()
+        history = StubHistory()
+        sleeps: list[float] = []
+        daemon = Daemon(
+            agent,
+            history,
+            clock=lambda: 0.0,
+            tick_interval=0.5,
+            sleep=sleeps.append,
+        )
+
+        ticks = daemon.run(max_ticks=3)
+
+        self.assertEqual(ticks, 3)
+        self.assertEqual(len(agent.ticks), 3)
+        self.assertEqual(sleeps, [0.5, 0.5])
+
+    def test_run_can_stop_early(self) -> None:
+        agent = StubAgent()
+        history = StubHistory()
+        daemon = Daemon(agent, history, sleep=lambda _: None)
+
+        class StopAfterOne:
+            def __init__(self) -> None:
+                self.calls = 0
+
+            def is_set(self) -> bool:
+                self.calls += 1
+                return self.calls > 1
+
+        ticks = daemon.run(stop_event=StopAfterOne())
+
+        self.assertEqual(ticks, 1)
+
+    def test_close_closes_history_and_agent(self) -> None:
+        agent = StubAgent()
+        history = StubHistory()
+        daemon = Daemon(agent, history)
+
+        daemon.close()
+
+        self.assertTrue(agent.closed)
+        self.assertTrue(history.closed)
+
+    def test_history_record_shape_is_compatible(self) -> None:
+        record = HistoryRecord(
+            timestamp=1.0,
+            kit="office",
+            online=True,
+            mode=1,
+            fan=2,
+            flags=0,
+            measured_temperature=24.3,
+            target_temperature=24.0,
+            timer_on_minutes=0,
+            timer_off_minutes=0,
+        )
+        self.assertEqual(record.kit, "office")
+
+
+if __name__ == "__main__":
+    unittest.main()

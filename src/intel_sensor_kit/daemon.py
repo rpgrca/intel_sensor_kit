@@ -1,0 +1,169 @@
+"""Daemon configuration and the background tick/history loop."""
+
+from __future__ import annotations
+
+import json
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Protocol
+
+from .agent import Agent, KitConfig
+from .history import HistoryStore
+
+
+class StopEvent(Protocol):
+    def is_set(self) -> bool: ...
+
+
+@dataclass(frozen=True)
+class DaemonConfig:
+    """Static daemon configuration."""
+
+    kits: tuple[KitConfig, ...]
+    api_token: str | None = None
+    db_path: str = "intel_sensor_kit.sqlite3"
+    http_host: str = "127.0.0.1"
+    http_port: int = 8787
+    tick_interval: float = 1.0
+
+
+def load_config(path: str | Path) -> DaemonConfig:
+    """Load a JSON daemon configuration."""
+    config_path = Path(path)
+    try:
+        data = json.loads(config_path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as err:
+        raise ValueError(f"invalid JSON in {config_path}: {err}") from err
+
+    if not isinstance(data, dict):
+        raise TypeError("configuration root must be an object")
+
+    raw_kits = data.get("kits")
+    if not isinstance(raw_kits, list) or not raw_kits:
+        raise ValueError("configuration must contain a non-empty 'kits' list")
+
+    kits: list[KitConfig] = []
+    names: set[str] = set()
+    for index, raw_kit in enumerate(raw_kits):
+        if not isinstance(raw_kit, dict):
+            raise TypeError(f"kit #{index} must be an object")
+        name = _required_str(raw_kit, "name", f"kit #{index}")
+        host = _required_str(raw_kit, "host", f"kit #{index}")
+        mac = _required_str(raw_kit, "mac", f"kit #{index}")
+        if name in names:
+            raise ValueError(f"duplicate kit name: {name}")
+        names.add(name)
+
+        kits.append(
+            KitConfig(
+                name=name,
+                host=host,
+                mac=mac,
+                poll_interval=float(raw_kit.get("poll_interval", 5.0)),
+                subscribe_interval=float(raw_kit.get("subscribe_interval", 120.0)),
+                offline_after=float(raw_kit.get("offline_after", 15.0)),
+            )
+        )
+
+    raw_http = data.get("http", {})
+    if not isinstance(raw_http, dict):
+        raise TypeError("'http' must be an object")
+
+    api_token = data.get("api_token")
+    if api_token is not None and not isinstance(api_token, str):
+        raise ValueError("'api_token' must be a string or null")
+
+    tick_interval = float(data.get("tick_interval", 1.0))
+    if tick_interval <= 0:
+        raise ValueError("'tick_interval' must be positive")
+
+    return DaemonConfig(
+        kits=tuple(kits),
+        api_token=api_token,
+        db_path=str(data.get("db_path", "intel_sensor_kit.sqlite3")),
+        http_host=str(raw_http.get("host", "127.0.0.1")),
+        http_port=int(raw_http.get("port", 8787)),
+        tick_interval=tick_interval,
+    )
+
+
+class Daemon:
+    """Periodic agent driver that records status changes to history."""
+
+    def __init__(
+        self,
+        agent: Agent,
+        history: HistoryStore,
+        *,
+        clock: Callable[[], float] = time.monotonic,
+        tick_interval: float = 1.0,
+        sleep: Callable[[float], None] = time.sleep,
+    ) -> None:
+        self.agent = agent
+        self.history = history
+        self._clock = clock
+        self.tick_interval = tick_interval
+        self._sleep = sleep
+        self._last_signature: dict[str, tuple[object, ...]] = {}
+
+    def tick_once(self, now: float | None = None) -> None:
+        """Run one agent tick and persist changed statuses."""
+        timestamp = self._clock() if now is None else now
+        self.agent.tick(timestamp)
+
+        for name, state in self.agent.states.items():
+            status = state.status
+            if status is None:
+                continue
+
+            signature = (
+                status.mode,
+                status.fan,
+                status.flags,
+                status.measured_temperature,
+                status.target_temperature,
+                status.timer_on_minutes,
+                status.timer_off_minutes,
+                state.online,
+            )
+            if self._last_signature.get(name) == signature:
+                continue
+
+            self.history.record(
+                name,
+                status,
+                timestamp=timestamp,
+                online=state.online,
+            )
+            self._last_signature[name] = signature
+
+    def run(
+        self,
+        max_ticks: int | None = None,
+        stop_event: StopEvent | None = None,
+    ) -> int:
+        """Run the tick loop until stopped or ``max_ticks`` is reached."""
+        ticks = 0
+        while True:
+            if stop_event is not None and stop_event.is_set():
+                break
+            self.tick_once()
+            ticks += 1
+            if max_ticks is not None and ticks >= max_ticks:
+                break
+            self._sleep(self.tick_interval)
+        return ticks
+
+    def close(self) -> None:
+        """Close history and the agent transport."""
+        self.history.close()
+        self.agent.close()
+
+
+def _required_str(mapping: dict[str, object], key: str, context: str) -> str:
+    value = mapping.get(key)
+    if not isinstance(value, str) or not value:
+        raise ValueError(f"{context} is missing a non-empty '{key}'")
+    return value
