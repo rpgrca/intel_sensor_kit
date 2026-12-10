@@ -581,10 +581,10 @@ class DiscoveryTests(unittest.TestCase):
             host = address[0]
             good = enum_packet(macs[host])
             return [
+                (status_packet(), (host, 20910)),
                 (good, (host, 20910)),
                 (good, (host, 20910)),
                 (enum_packet(macs[host]), ("192.168.1.99", 20910)),
-                (status_packet(), (host, 20910)),
             ]
 
         transport = FakeTransport(responder)
