@@ -111,6 +111,31 @@ endpoints and examples.
 The API is local-only by default. Put it behind a VPN or a trusted reverse proxy
 before exposing it outside the house.
 
+## Browser UI
+
+Open:
+
+```text
+http://127.0.0.1:8787/
+```
+
+Enter the API token (`test-token` in `config.local.json`) in the page. The token
+is stored in this browser's `localStorage`, so you only enter it once per
+browser.
+
+Raw browser URLs can also use a query token:
+
+```text
+http://127.0.0.1:8787/kits?token=test-token
+```
+
+Prefer the page or the `Authorization: Bearer ...` header for normal use; query
+tokens can appear in browser history and logs.
+
+To use the UI from another device on the same LAN, change `http.host` in the
+config to `0.0.0.0`, restart the daemon, and open
+`http://<machine-ip>:8787/`. Do this only on a trusted network or behind a VPN.
+
 ## Development
 
 ```bash

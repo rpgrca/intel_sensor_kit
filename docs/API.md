@@ -11,20 +11,36 @@ cp config.example.json config.json
 python -m intel_sensor_kit.daemon --config config.json
 ```
 
+## Browser UI
+
+`GET /` serves a small single-page UI. It asks for the API token and stores it in
+the browser's `localStorage`. Open `http://127.0.0.1:8787/` on the same machine.
+
+To reach it from another device, set `http.host` to `0.0.0.0` and use
+`http://<machine-ip>:8787/`. Keep this on a trusted network or behind a VPN.
+
 ## Authentication
 
-If `api_token` is set in the config, every endpoint except `/health` requires
-one of:
+If `api_token` is set in the config, every endpoint except `/`, `/index.html`,
+and `/health` requires one of:
 
 ```http
 Authorization: Bearer <api_token>
 ```
 
-or
-
 ```http
 X-API-Token: <api_token>
 ```
+
+or a query parameter:
+
+```text
+?token=<api_token>
+```
+
+The query form exists for browser navigation and `EventSource` (which cannot set
+headers). Prefer the header or the browser UI; query tokens can appear in
+browser history and logs.
 
 Keep the API on localhost or a trusted network/VPN. Do not expose it directly to
 the internet.
@@ -33,6 +49,7 @@ the internet.
 
 | Method | Path | Description |
 |---|---|---|
+| GET | `/` | Browser UI (no auth) |
 | GET | `/health` | Liveness and kit count (no auth) |
 | GET | `/kits` | All kit states |
 | GET | `/kits/{name}` | One kit state |
