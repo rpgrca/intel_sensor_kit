@@ -41,13 +41,15 @@ The protocol has been validated on real hardware for:
 - learning-mode beep test for positioning the IR unit,
 - codec learning and storage,
 - a multi-kit agent state layer with subscription renewal, polling fallback,
-  offline detection, and control helpers.
+  offline detection, and control helpers,
+- a CLI for discovery, status, control, IR status, learning, codec setup, and
+  the beep test.
 
 ## Components
 
 1. **Python library** — protocol, client, and agent core (implemented).
 2. **CLI** — discover, status, control, IR status, beep/learning, codec setup
-   (next).
+   (implemented).
 3. **Home agent** — the state layer is implemented; the always-on
    REST/WebSocket service is next.
 4. **Android app** — local-first control through the home agent (planned).
@@ -58,12 +60,33 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the proposed design.
 
 ## Quick start
 
-The library is not implemented yet. Once it is:
-
 ```bash
-python -m intel_sensor_kit discover
-python -m intel_sensor_kit status --host 192.168.1.50
-python -m intel_sensor_kit control --host 192.168.1.50 --mode cool --temp 24
+python3 -m venv .venv
+.venv/bin/pip install -e .
+
+# Find kits on your LAN
+.venv/bin/intel-sensor-kit discover --subnet 192.168.1.0/24
+
+# Query one kit
+.venv/bin/intel-sensor-kit status \
+  --host 192.168.1.50 --mac ac:cf:23:77:fb:fe
+
+# Turn it on in cool mode at 24 C
+.venv/bin/intel-sensor-kit control \
+  --host 192.168.1.50 --mac ac:cf:23:77:fb:fe \
+  --on --temperature 24 --fan medium
+
+# IR unit status
+.venv/bin/intel-sensor-kit ir \
+  --host 192.168.1.50 --mac ac:cf:23:77:fb:fe
+
+# Learning/beep workflow
+.venv/bin/intel-sensor-kit learn \
+  --host 192.168.1.50 --mac ac:cf:23:77:fb:fe --on
+.venv/bin/intel-sensor-kit beep \
+  --host 192.168.1.50 --mac ac:cf:23:77:fb:fe --count 5 --interval 3
+.venv/bin/intel-sensor-kit learn \
+  --host 192.168.1.50 --mac ac:cf:23:77:fb:fe --off
 ```
 
 ## Development

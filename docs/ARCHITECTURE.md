@@ -123,7 +123,7 @@ reception. If the kits are on a separate VLAN, add routing or move the agent.
 ## Roadmap
 
 1. Protocol library + agent state layer (implemented; fully unit-tested).
-2. CLI commands over the library.
+2. CLI commands over the library (implemented; unit-tested).
 3. Home agent daemon with local REST/WebSocket and SQLite history.
 4. Android app using the agent API.
 5. Remote access: VPN first, then cloud relay.
