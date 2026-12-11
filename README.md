@@ -132,13 +132,17 @@ A unit is provided at
 It runs as the current user and reads
 `~/src/intel_sensor_kit/config.local.json`.
 
+The easiest install is the helper script:
+
 ```bash
-mkdir -p ~/.config/systemd/user
-cp deploy/systemd/intel-sensor-kit.service ~/.config/systemd/user/
-systemctl --user daemon-reload
-systemctl --user enable --now intel-sensor-kit.service
-loginctl enable-linger "$USER"
+cd ~/src/intel_sensor_kit
+./deploy/install.sh
 ```
+
+It creates `.venv`, installs `requirements.txt`, installs the unit for the
+current checkout, enables lingering, and starts the service. Use
+`--skip-deps` when the environment is already installed. It refuses to run
+without `config.local.json`.
 
 Lingering makes the service start at boot even when you are not logged in.
 Check it with:
@@ -156,8 +160,17 @@ The unit sets `StateDirectory=intel_sensor_kit`, so runtime state lives in
 "db_path": "/home/roberto/.local/state/intel_sensor_kit/intel_sensor_kit.sqlite3"
 ```
 
-See [`deploy/systemd/README.md`](deploy/systemd/README.md) for restart and
-uninstall instructions.
+Remove the service with:
+
+```bash
+./deploy/uninstall.sh
+```
+
+That keeps `config.local.json`, history, and `.venv` by default. Add `--purge`
+to remove the state directory and virtualenv as well.
+
+See [`deploy/systemd/README.md`](deploy/systemd/README.md) for the manual
+commands and service details.
 
 ## Browser UI
 

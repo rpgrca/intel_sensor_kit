@@ -5,17 +5,28 @@ The unit runs the daemon as the current user and reads
 
 ## Install
 
+Use the helper script from the repository root:
+
+```bash
+./deploy/install.sh
+```
+
+It creates the virtualenv, installs `requirements.txt`, installs the unit for
+the current checkout, enables lingering, and starts the service. Use
+`--skip-deps` to skip the Python environment step.
+
+The script refuses to run without `config.local.json`. It writes the installed
+unit to `~/.config/systemd/user/intel-sensor-kit.service`, substituting the
+actual checkout path.
+
+### Manual install
+
 ```bash
 mkdir -p ~/.config/systemd/user
 cp ~/src/intel_sensor_kit/deploy/systemd/intel-sensor-kit.service \
   ~/.config/systemd/user/
 systemctl --user daemon-reload
 systemctl --user enable --now intel-sensor-kit.service
-```
-
-Enable lingering so the service also starts at boot, before you log in:
-
-```bash
 loginctl enable-linger "$USER"
 ```
 
@@ -54,6 +65,17 @@ systemd will not restart-loop for configuration or address problems.
   intentionally omits it.
 
 ## Uninstall
+
+```bash
+./deploy/uninstall.sh
+```
+
+Configuration, history, and `.venv` are kept by default. Use `--purge` to
+remove the state directory and virtualenv explicitly. Lingering is left
+enabled because other user services may rely on it; disable it with
+`loginctl disable-linger "$USER"` if desired.
+
+### Manual uninstall
 
 ```bash
 systemctl --user disable --now intel-sensor-kit.service

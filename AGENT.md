@@ -323,6 +323,9 @@ JAVA_HOME=/opt/android-studio/jbr ./gradlew testDebugUnitTest assembleDebug
   calibration. Base↔IR binding remains a physical button sequence and cannot
   be issued over UDP. While learning mode is active, don't use the remote for
   normal control; only press POWER twice when prompted.
+- Deployment uses `deploy/install.sh` and `deploy/uninstall.sh` for the
+  systemd user service. Uninstall keeps config/history/.venv unless `--purge`
+  is passed.
 - Do not commit runtime data, local config, logs, or secrets.
 - Mutation testing: run `.venv/bin/mutmut run`; results live in the gitignored
   `mutants/` directory. Focus on behavioral survivors, not argparse help text
@@ -339,10 +342,9 @@ JAVA_HOME=/opt/android-studio/jbr ./gradlew testDebugUnitTest assembleDebug
 3. Restore `config.local.json` from a private backup (kit hosts/MACs, token,
    `db_path` under `~/.local/state/intel_sensor_kit/`, `http.host: 0.0.0.0`).
 4. Install the service:
-   `cp deploy/systemd/intel-sensor-kit.service ~/.config/systemd/user/`;
-   `systemctl --user daemon-reload`;
-   `systemctl --user enable --now intel-sensor-kit.service`;
-   `loginctl enable-linger "$USER"`.
+   `./deploy/install.sh --skip-deps` (or run `./deploy/install.sh` to install
+   the Python environment too). This installs the unit, enables lingering, and
+   starts the service.
 5. Allow the LAN port in UFW (prefer a LAN-scoped rule).
 6. Run `.venv/bin/python -m pytest` and the Android Gradle test/build.
 7. Verify `curl -H "Authorization: Bearer <token>" http://127.0.0.1:8787/health`
