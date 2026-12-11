@@ -26,9 +26,13 @@ FAN_LABELS = {
 
 REPORT_REFRESH_SCRIPT = """<script>
 const REPORT_REFRESH_MS = 60000;
+const ZOOM_MIN_DRAG_PX = 8;
+const ZOOM_MIN_SPAN_SECONDS = 60;
 let reportBody = document.getElementById('report-body');
 const reportNote = document.getElementById('report-updated');
 const reportForm = document.querySelector('form.toolbar');
+const zoomOutButton = document.querySelector('[data-zoom-out]');
+const rangeHistory = [];
 
 function refreshReportUrl() {
   const url = new URL(window.location.href);
@@ -39,8 +43,210 @@ function refreshReportUrl() {
   return url.toString();
 }
 
+function reportUrlFor(from, to) {
+  const url = new URL(refreshReportUrl());
+  url.searchParams.set('from', String(Math.round(from)));
+  url.searchParams.set('to', String(Math.round(to)));
+  return url.toString();
+}
+
 function setReportNote(text) {
   if (reportNote) reportNote.textContent = text;
+}
+
+function localInputValue(epochSeconds) {
+  const date = new Date(epochSeconds * 1000);
+  const pad = (value) => String(value).padStart(2, '0');
+  return date.getFullYear() + '-' + pad(date.getMonth() + 1) + '-' +
+    pad(date.getDate()) + 'T' + pad(date.getHours()) + ':' +
+    pad(date.getMinutes());
+}
+
+function syncRangeInputs(from, to) {
+  if (!reportForm) return;
+  const fromInput = reportForm.querySelector('input[name="from"]');
+  const toInput = reportForm.querySelector('input[name="to"]');
+  if (fromInput) fromInput.value = localInputValue(from);
+  if (toInput) toInput.value = localInputValue(to);
+}
+
+function updateZoomOut() {
+  if (zoomOutButton) zoomOutButton.disabled = rangeHistory.length === 0;
+}
+
+function chartSvg() {
+  return document.querySelector('.chart svg[data-from]');
+}
+
+function chartRange(svg) {
+  return {
+    from: Number(svg.dataset.from),
+    to: Number(svg.dataset.to),
+    first: Number(svg.dataset.first),
+    last: Number(svg.dataset.last),
+  };
+}
+
+async function loadReport(from, to, push = true) {
+  if (!(to > from)) return;
+  const svg = chartSvg();
+  const previous = svg
+    ? { from: Number(svg.dataset.from), to: Number(svg.dataset.to) }
+    : null;
+  if (push && previous) {
+    rangeHistory.push(previous);
+    if (rangeHistory.length > 50) rangeHistory.shift();
+    updateZoomOut();
+  }
+  setReportNote('Loading ' + new Date(from * 1000).toLocaleString() + ' …');
+  try {
+    const url = reportUrlFor(from, to);
+    const response = await fetch(url, { cache: 'no-store' });
+    if (!response.ok) throw new Error('HTTP ' + response.status);
+    const text = await response.text();
+    const doc = new DOMParser().parseFromString(text, 'text/html');
+    const fresh = doc.getElementById('report-body');
+    if (!fresh) throw new Error('missing report body');
+    reportBody.replaceWith(fresh);
+    reportBody = fresh;
+    history.replaceState({ from: from, to: to }, '', url);
+    syncRangeInputs(from, to);
+    initChartZoom();
+    updateZoomOut();
+    setReportNote('Updated ' + new Date().toLocaleTimeString() + ' · drag to zoom');
+  } catch (error) {
+    if (push && previous) rangeHistory.pop();
+    if (!push && previous) rangeHistory.push(previous);
+    updateZoomOut();
+    setReportNote('Could not load that range; keeping the current view.');
+  }
+}
+
+function zoomOut() {
+  const previous = rangeHistory.pop();
+  if (!previous) return;
+  updateZoomOut();
+  loadReport(previous.from, previous.to, false);
+}
+
+function initChartZoom() {
+  const svg = chartSvg();
+  if (!svg || svg.dataset.zoomReady === '1') return;
+  svg.dataset.zoomReady = '1';
+
+  const plotLeft = Number(svg.dataset.plotLeft);
+  const plotTop = Number(svg.dataset.plotTop);
+  const plotWidth = Number(svg.dataset.plotWidth);
+  const plotHeight = Number(svg.dataset.plotHeight);
+  const range = chartRange(svg);
+  if (!(range.to > range.from) || !(plotWidth > 0)) return;
+
+  const namespace = 'http://www.w3.org/2000/svg';
+  const selection = document.createElementNS(namespace, 'rect');
+  selection.setAttribute('class', 'zoom-selection');
+  selection.setAttribute('x', String(plotLeft));
+  selection.setAttribute('y', String(plotTop));
+  selection.setAttribute('width', '0');
+  selection.setAttribute('height', String(plotHeight));
+  selection.setAttribute('fill', '#1f6feb');
+  selection.setAttribute('fill-opacity', '0.12');
+  selection.setAttribute('stroke', '#1f6feb');
+  selection.setAttribute('stroke-dasharray', '5 3');
+  selection.setAttribute('pointer-events', 'none');
+  selection.style.display = 'none';
+  svg.appendChild(selection);
+
+  let dragStart = null;
+
+  function viewX(event) {
+    const rect = svg.getBoundingClientRect();
+    if (!rect.width) return plotLeft;
+    const viewWidth = svg.viewBox.baseVal.width || rect.width;
+    const x = (event.clientX - rect.left) * viewWidth / rect.width;
+    return Math.min(plotLeft + plotWidth, Math.max(plotLeft, x));
+  }
+
+  function showSelection(currentX) {
+    const left = Math.min(dragStart, currentX);
+    selection.setAttribute('x', String(left));
+    selection.setAttribute('width', String(Math.abs(currentX - dragStart)));
+    selection.style.display = '';
+  }
+
+  svg.addEventListener('pointerdown', (event) => {
+    if (event.button !== 0 || !event.isPrimary) return;
+    dragStart = viewX(event);
+    showSelection(dragStart);
+    svg.setPointerCapture(event.pointerId);
+    event.preventDefault();
+  });
+
+  svg.addEventListener('pointermove', (event) => {
+    if (dragStart === null) return;
+    showSelection(viewX(event));
+    event.preventDefault();
+  });
+
+  function finishDrag(event) {
+    if (dragStart === null) return;
+    const dragEnd = viewX(event);
+    const left = Math.min(dragStart, dragEnd);
+    const right = Math.max(dragStart, dragEnd);
+    dragStart = null;
+    selection.style.display = 'none';
+    if (svg.hasPointerCapture && svg.hasPointerCapture(event.pointerId)) {
+      svg.releasePointerCapture(event.pointerId);
+    }
+    if (right - left < ZOOM_MIN_DRAG_PX) return;
+    const span = range.to - range.from;
+    let from = range.from + (left - plotLeft) / plotWidth * span;
+    let to = range.from + (right - plotLeft) / plotWidth * span;
+    if (to - from < ZOOM_MIN_SPAN_SECONDS) {
+      const middle = (from + to) / 2;
+      from = middle - ZOOM_MIN_SPAN_SECONDS / 2;
+      to = middle + ZOOM_MIN_SPAN_SECONDS / 2;
+    }
+    loadReport(from, to);
+  }
+
+  function cancelDrag(event) {
+    if (dragStart === null) return;
+    dragStart = null;
+    selection.style.display = 'none';
+    if (svg.hasPointerCapture && svg.hasPointerCapture(event.pointerId)) {
+      svg.releasePointerCapture(event.pointerId);
+    }
+  }
+
+  svg.addEventListener('pointerup', finishDrag);
+  svg.addEventListener('pointercancel', cancelDrag);
+}
+
+function applyQuickRange(span) {
+  const svg = chartSvg();
+  if (!svg) return;
+  const range = chartRange(svg);
+  let from;
+  let to;
+  if (span === 'all') {
+    from = range.first;
+    to = range.last;
+  } else {
+    to = range.last;
+    from = to - Number(span);
+  }
+  if (to <= from) {
+    to = from + ZOOM_MIN_SPAN_SECONDS;
+  }
+  loadReport(from, to);
+}
+
+document.querySelectorAll('[data-range]').forEach((button) => {
+  button.addEventListener('click', () => applyQuickRange(button.dataset.range));
+});
+
+if (zoomOutButton) {
+  zoomOutButton.addEventListener('click', zoomOut);
 }
 
 async function refreshReport() {
@@ -54,6 +260,7 @@ async function refreshReport() {
     if (!fresh) throw new Error('missing report body');
     reportBody.replaceWith(fresh);
     reportBody = fresh;
+    initChartZoom();
     setReportNote('Updated ' + new Date().toLocaleTimeString() +
       ' · auto-refresh every 60 s');
   } catch (error) {
@@ -61,6 +268,8 @@ async function refreshReport() {
   }
 }
 
+initChartZoom();
+updateZoomOut();
 setReportNote('Updated ' + new Date().toLocaleTimeString() +
   ' · auto-refresh every 60 s');
 setInterval(refreshReport, REPORT_REFRESH_MS);
@@ -106,6 +315,26 @@ def _fan_label(fan: int) -> str:
     return FAN_LABELS.get(fan, f"unknown({fan})")
 
 
+def _chart_zoom_attrs(
+    start: float,
+    end: float,
+    first: float,
+    last: float,
+    left: int,
+    top: int,
+    plot_width: int,
+    plot_height: int,
+) -> str:
+    """Embed the rendered range and plot geometry for client-side zooming."""
+    return (
+        f'data-from="{start:.3f}" data-to="{end:.3f}" '
+        f'data-first="{first:.3f}" data-last="{last:.3f}" '
+        f'data-plot-left="{left}" data-plot-top="{top}" '
+        f'data-plot-width="{plot_width}" '
+        f'data-plot-height="{plot_height}"'
+    )
+
+
 def _chart_svg(rows: list[HistoryRecord], from_ts: float, to_ts: float) -> str:
     width = 960
     height = 320
@@ -117,8 +346,18 @@ def _chart_svg(rows: list[HistoryRecord], from_ts: float, to_ts: float) -> str:
     plot_height = height - top - bottom
 
     if not rows:
+        zoom_attrs = _chart_zoom_attrs(
+            from_ts,
+            to_ts,
+            from_ts,
+            to_ts,
+            left,
+            top,
+            plot_width,
+            plot_height,
+        )
         return (
-            f'<svg viewBox="0 0 {width} {height}" role="img" '
+            f'<svg viewBox="0 0 {width} {height}" {zoom_attrs} role="img" '
             f'aria-label="No data">'
             f'<rect x="{left}" y="{top}" width="{plot_width}" '
             f'height="{plot_height}" fill="#fbfdff" stroke="#c9d3df"/>'
@@ -134,6 +373,17 @@ def _chart_svg(rows: list[HistoryRecord], from_ts: float, to_ts: float) -> str:
         end = rows[-1].timestamp
     if end <= start:
         end = start + 1.0
+
+    zoom_attrs = _chart_zoom_attrs(
+        start,
+        end,
+        rows[0].timestamp,
+        rows[-1].timestamp,
+        left,
+        top,
+        plot_width,
+        plot_height,
+    )
 
     values = [
         row.measured_temperature for row in rows
@@ -154,7 +404,7 @@ def _chart_svg(rows: list[HistoryRecord], from_ts: float, to_ts: float) -> str:
 
     parts = [
         (
-            f'<svg viewBox="0 0 {width} {height}" role="img" '
+            f'<svg viewBox="0 0 {width} {height}" {zoom_attrs} role="img" '
             f'aria-label="Measured and target temperature">'
         ),
         (
@@ -291,6 +541,10 @@ def render_report(
   .summary span {{ display: block; color: #5b6b7a; font-size: .78rem; }}
   .summary b {{ display: block; margin-top: .2rem; font-size: 1.05rem; }}
   .chart {{ background: white; border: 1px solid #dbe3ec; border-radius: .6rem; padding: .5rem; overflow-x: auto; }}
+  .chart svg {{ touch-action: pan-y; cursor: crosshair; }}
+  .zoom {{ display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }}
+  .zoom button {{ background: white; color: #1f6feb; }}
+  .zoom button:disabled {{ color: #9aa8b6; border-color: #d5dee8; cursor: default; }}
   table {{ width: 100%; border-collapse: collapse; background: white; font-size: .85rem; }}
   th, td {{ text-align: left; padding: .4rem .55rem; border-bottom: 1px solid #e5ebf2; }}
   th {{ color: #5b6b7a; font-weight: 600; }}
@@ -306,7 +560,15 @@ def render_report(
     <label>From <input type="datetime-local" name="from" value="{_format_input_timestamp(from_ts)}"></label>
     <label>To <input type="datetime-local" name="to" value="{_format_input_timestamp(to_ts)}"></label>
     <button type="submit">Update report</button>
+    <div class="zoom" role="group" aria-label="Chart zoom">
+      <button type="button" data-range="3600">1 h</button>
+      <button type="button" data-range="21600">6 h</button>
+      <button type="button" data-range="86400">24 h</button>
+      <button type="button" data-range="all">All</button>
+      <button type="button" data-zoom-out disabled>Zoom out</button>
+    </div>
   </form>
+  <p class="note">Drag across the chart to zoom the time range. Zoom out restores the previous range.</p>
   <p class="note" id="report-updated" aria-live="polite">Auto-refresh every 60 s</p>
 
   <div id="report-body">

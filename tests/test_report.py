@@ -94,6 +94,45 @@ class ReportTests(unittest.TestCase):
         self.assertIn("refreshReport", html)
         self.assertIn("setInterval", html)
 
+    def test_report_chart_exposes_zoom_controls(self) -> None:
+        html = render_report("office", ROWS, SUMMARY, 0.0, 120.0)
+
+        self.assertIn('data-from="0.000"', html)
+        self.assertIn('data-to="120.000"', html)
+        self.assertIn('data-first="0.000"', html)
+        self.assertIn('data-last="120.000"', html)
+        self.assertIn('data-plot-left="70"', html)
+        self.assertIn('data-plot-top="20"', html)
+        self.assertIn('data-plot-width="860"', html)
+        self.assertIn('data-plot-height="250"', html)
+        self.assertIn('data-range="3600"', html)
+        self.assertIn('data-zoom-out', html)
+        self.assertIn("initChartZoom", html)
+        self.assertIn("Drag across the chart to zoom", html)
+
+    def test_empty_chart_also_exposes_zoom_range(self) -> None:
+        empty = HistorySummary(
+            start=0.0,
+            end=120.0,
+            count=0,
+            min_measured=None,
+            max_measured=None,
+            avg_measured=None,
+            min_target=None,
+            max_target=None,
+            avg_target=None,
+            on_seconds=0.0,
+            off_seconds=0.0,
+            mode_counts={},
+        )
+
+        html = render_report("office", [], empty, 0.0, 120.0)
+
+        self.assertIn('data-from="0.000"', html)
+        self.assertIn('data-to="120.000"', html)
+        self.assertIn('data-first="0.000"', html)
+        self.assertIn('data-last="120.000"', html)
+
     def test_report_shows_empty_state(self) -> None:
         empty = HistorySummary(
             start=0.0,

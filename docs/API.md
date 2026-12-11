@@ -252,9 +252,11 @@ with:
 - a sample table and date-range form.
 
 The report replaces its data every 60 seconds in place, so the chart and
-summary stay current without disturbing the date inputs. The main browser page
-also auto-refreshes every 60 seconds and from SSE updates, pausing while a
-control is focused.
+summary stay current without disturbing the date inputs. Drag across the chart
+to zoom the time range, or use the **1 h / 6 h / 24 h / All** buttons. **Zoom
+out** restores the previous range; the current range stays in the URL. The main
+browser page also auto-refreshes every 60 seconds and from SSE updates, pausing
+while a control is focused.
 
 `from` and `to` accept Unix timestamps or ISO-8601 datetimes. The default range
 is the last 24 hours. The browser UI at `/` has a **Report** button; the report

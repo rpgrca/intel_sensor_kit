@@ -243,7 +243,9 @@ http://127.0.0.1:8787/kits/<kit-name>/report?token=<api-token>
 ```
 
 The report form lets you choose the date range. `from`/`to` accept Unix
-timestamps or ISO-8601 datetimes; the default is the last 24 hours.
+timestamps or ISO-8601 datetimes; the default is the last 24 hours. Drag
+across the chart to zoom the time range, use the **1 h / 6 h / 24 h / All**
+buttons for quick ranges, and **Zoom out** to restore the previous range.
 
 ## Android app
 
