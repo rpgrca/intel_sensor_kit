@@ -71,6 +71,7 @@ def load_config(path: str | Path) -> DaemonConfig:
                 subscribe_interval=float(raw_kit.get("subscribe_interval", 120.0)),
                 offline_after=float(raw_kit.get("offline_after", 15.0)),
                 ir_interval=float(raw_kit.get("ir_interval", 300.0)),
+                sample_interval=float(raw_kit.get("sample_interval", 60.0)),
             )
         )
 
@@ -154,7 +155,13 @@ class Daemon:
                 status.timer_off_minutes,
                 state.online,
             )
-            if self._last_signature.get(name) == signature:
+            changed = self._last_signature.get(name) != signature
+            interval = state.config.sample_interval
+            sample_due = interval > 0 and (
+                state.last_sample is None
+                or timestamp - state.last_sample >= interval
+            )
+            if not changed and not sample_due:
                 continue
 
             self.history.record(
@@ -163,15 +170,18 @@ class Daemon:
                 timestamp=wall_timestamp,
                 online=state.online,
             )
-            self._last_signature[name] = signature
-            if self.event_bus is not None:
-                self.event_bus.publish(
-                    {
-                        "type": "update",
-                        "kit": name,
-                        "timestamp": wall_timestamp,
-                    }
-                )
+            state.last_sample = timestamp
+
+            if changed:
+                self._last_signature[name] = signature
+                if self.event_bus is not None:
+                    self.event_bus.publish(
+                        {
+                            "type": "update",
+                            "kit": name,
+                            "timestamp": wall_timestamp,
+                        }
+                    )
 
     def run(
         self,

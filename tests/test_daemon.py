@@ -40,6 +40,7 @@ CONFIG = {
             "subscribe_interval": 60.0,
             "offline_after": 20.0,
             "ir_interval": 120.0,
+            "sample_interval": 120.0,
         },
     ],
 }
@@ -81,6 +82,7 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(config.kits[1].subscribe_interval, 60.0)
         self.assertEqual(config.kits[1].offline_after, 20.0)
         self.assertEqual(config.kits[1].ir_interval, 120.0)
+        self.assertEqual(config.kits[1].sample_interval, 120.0)
 
     def test_load_config_defaults(self) -> None:
         config = load_config(
@@ -106,6 +108,7 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(config.kits[0].subscribe_interval, 120.0)
         self.assertEqual(config.kits[0].offline_after, 15.0)
         self.assertEqual(config.kits[0].ir_interval, 300.0)
+        self.assertEqual(config.kits[0].sample_interval, 60.0)
 
     def test_load_config_requires_kits(self) -> None:
         with self.assertRaises(ValueError):
@@ -179,9 +182,20 @@ class StubEventBus:
         self.events.append(event)
 
 
-def state(name: str, *, status: protocol.Status | None = STATUS, online: bool = True) -> KitState:
+def state(
+    name: str,
+    *,
+    status: protocol.Status | None = STATUS,
+    online: bool = True,
+    sample_interval: float = 60.0,
+) -> KitState:
     return KitState(
-        config=KitConfig(name=name, host="192.168.1.50", mac="ac:cf:23:77:fb:fe"),
+        config=KitConfig(
+            name=name,
+            host="192.168.1.50",
+            mac="ac:cf:23:77:fb:fe",
+            sample_interval=sample_interval,
+        ),
         status=status,
         online=online,
     )
@@ -322,6 +336,68 @@ class DaemonTests(unittest.TestCase):
         daemon.tick_once()
 
         self.assertEqual(len(history.records), 1)
+
+    def test_tick_samples_periodically_without_changes(self) -> None:
+        now = {"value": 0.0}
+        agent = StubAgent()
+        agent.states["office"] = state("office")
+        history = StubHistory()
+        daemon = Daemon(
+            agent,
+            history,
+            clock=lambda: now["value"],
+            wall_clock=lambda: 1000.0,
+        )
+
+        daemon.tick_once()
+        self.assertEqual(len(history.records), 1)
+
+        now["value"] = 59.0
+        daemon.tick_once()
+        self.assertEqual(len(history.records), 1)
+
+        now["value"] = 60.0
+        daemon.tick_once()
+        self.assertEqual(len(history.records), 2)
+
+    def test_tick_sampling_disabled_when_interval_is_zero(self) -> None:
+        now = {"value": 0.0}
+        agent = StubAgent()
+        agent.states["office"] = state("office", sample_interval=0.0)
+        history = StubHistory()
+        daemon = Daemon(
+            agent,
+            history,
+            clock=lambda: now["value"],
+            wall_clock=lambda: 1000.0,
+        )
+
+        daemon.tick_once()
+        now["value"] = 1000.0
+        daemon.tick_once()
+
+        self.assertEqual(len(history.records), 1)
+
+    def test_tick_samples_do_not_publish_events(self) -> None:
+        now = {"value": 0.0}
+        agent = StubAgent()
+        agent.states["office"] = state("office")
+        history = StubHistory()
+        events = StubEventBus()
+        daemon = Daemon(
+            agent,
+            history,
+            clock=lambda: now["value"],
+            wall_clock=lambda: 1000.0,
+            event_bus=events,
+        )
+
+        daemon.tick_once()
+        now["value"] = 60.0
+        daemon.tick_once()
+
+        self.assertEqual(len(history.records), 2)
+        self.assertEqual(len(events.events), 1)
 
     def test_tick_records_on_status_change(self) -> None:
         agent = StubAgent()

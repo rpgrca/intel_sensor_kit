@@ -27,6 +27,7 @@ class KitConfig:
     subscribe_interval: float = 120.0
     offline_after: float = 15.0
     ir_interval: float = 300.0
+    sample_interval: float = 60.0
 
 
 @dataclass
@@ -43,6 +44,7 @@ class KitState:
     last_subscribe: float | None = None
     last_poll: float | None = None
     last_ir_query: float | None = None
+    last_sample: float | None = None
     last_error: str | None = None
     failures: int = 0
 
