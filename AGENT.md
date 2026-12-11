@@ -13,13 +13,13 @@ BGH/Solidmation Smart Control Kit (HPA-4911) ecosystem:
 
 - Python protocol library, CLI, and always-on daemon.
 - Token-protected REST API, SSE live events, SQLite history, HTML/SVG reports
-  with drag-to-zoom and quick time ranges.
+  with browser-local times, drag-to-zoom, and quick time ranges.
 - Kotlin + Jetpack Compose Android app that controls kits and opens reports.
 - No Home Assistant and no vendor cloud dependency.
 
 At the end of this session:
 
-- Python test suite: **324 passed, 75 subtests, 96% coverage**, `ruff` clean.
+- Python test suite: **325 passed, 75 subtests, 96% coverage**, `ruff` clean.
 - Android JVM tests: **21 passed**; debug APK built and installed on the phone.
 - Daemon runs as a systemd user service with lingering enabled.
 - SQLite history lives outside the repository.
@@ -284,7 +284,7 @@ cd ~/src/intel_sensor_kit
 .venv/bin/python -m ruff check src tests
 ```
 
-- 324 tests, 75 subtests, 96% coverage at session end.
+- 325 tests, 75 subtests, 96% coverage at session end.
 - Mutation baseline (last full run, before the startup edge-case batch): 4,178
   mutants, 3,315 killed, 837 survived, 4 timeouts, 22 skipped (~79.8%).
 - mutmut configuration is in `setup.cfg`; `requirements.txt` installs mutmut.

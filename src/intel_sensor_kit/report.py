@@ -54,20 +54,54 @@ function setReportNote(text) {
   if (reportNote) reportNote.textContent = text;
 }
 
+function pad(value) {
+  return String(value).padStart(2, '0');
+}
+
 function localInputValue(epochSeconds) {
   const date = new Date(epochSeconds * 1000);
-  const pad = (value) => String(value).padStart(2, '0');
   return date.getFullYear() + '-' + pad(date.getMonth() + 1) + '-' +
     pad(date.getDate()) + 'T' + pad(date.getHours()) + ':' +
     pad(date.getMinutes());
 }
 
+function localTimeValue(epochSeconds) {
+  const date = new Date(epochSeconds * 1000);
+  return pad(date.getHours()) + ':' + pad(date.getMinutes());
+}
+
+function localDateTimeValue(epochSeconds) {
+  const date = new Date(epochSeconds * 1000);
+  return date.getFullYear() + '-' + pad(date.getMonth() + 1) + '-' +
+    pad(date.getDate()) + ' ' + pad(date.getHours()) + ':' +
+    pad(date.getMinutes()) + ':' + pad(date.getSeconds());
+}
+
 function syncRangeInputs(from, to) {
   if (!reportForm) return;
+  reportForm.dataset.from = String(from);
+  reportForm.dataset.to = String(to);
   const fromInput = reportForm.querySelector('input[name="from"]');
   const toInput = reportForm.querySelector('input[name="to"]');
   if (fromInput) fromInput.value = localInputValue(from);
   if (toInput) toInput.value = localInputValue(to);
+}
+
+function applyLocalTimes() {
+  document.querySelectorAll('[data-epoch]').forEach((element) => {
+    const epoch = Number(element.dataset.epoch);
+    if (!Number.isFinite(epoch)) return;
+    element.textContent = element.dataset.epochFormat === 'time'
+      ? localTimeValue(epoch)
+      : localDateTimeValue(epoch);
+  });
+  if (reportForm) {
+    const from = Number(reportForm.dataset.from);
+    const to = Number(reportForm.dataset.to);
+    if (Number.isFinite(from) && Number.isFinite(to)) {
+      syncRangeInputs(from, to);
+    }
+  }
 }
 
 function updateZoomOut() {
@@ -111,6 +145,7 @@ async function loadReport(from, to, push = true) {
     reportBody = fresh;
     history.replaceState({ from: from, to: to }, '', url);
     syncRangeInputs(from, to);
+    applyLocalTimes();
     initChartZoom();
     updateZoomOut();
     setReportNote('Updated ' + new Date().toLocaleTimeString() + ' · drag to zoom');
@@ -260,6 +295,7 @@ async function refreshReport() {
     if (!fresh) throw new Error('missing report body');
     reportBody.replaceWith(fresh);
     reportBody = fresh;
+    applyLocalTimes();
     initChartZoom();
     setReportNote('Updated ' + new Date().toLocaleTimeString() +
       ' · auto-refresh every 60 s');
@@ -268,6 +304,33 @@ async function refreshReport() {
   }
 }
 
+function inputEpoch(input) {
+  if (!input || !input.value) return null;
+  const parsed = new Date(input.value);
+  if (Number.isNaN(parsed.getTime())) return null;
+  return parsed.getTime() / 1000;
+}
+
+if (reportForm) {
+  reportForm.addEventListener('submit', () => {
+    const fromInput = reportForm.querySelector('input[name="from"]');
+    const toInput = reportForm.querySelector('input[name="to"]');
+    const from = inputEpoch(fromInput);
+    const to = inputEpoch(toInput);
+    if (from === null || to === null) return;
+    fromInput.disabled = true;
+    toInput.disabled = true;
+    for (const [name, value] of [['from', from], ['to', to]]) {
+      const hidden = document.createElement('input');
+      hidden.type = 'hidden';
+      hidden.name = name;
+      hidden.value = String(value);
+      reportForm.appendChild(hidden);
+    }
+  });
+}
+
+applyLocalTimes();
 initChartZoom();
 updateZoomOut();
 setReportNote('Updated ' + new Date().toLocaleTimeString() +
@@ -458,7 +521,8 @@ def _chart_svg(rows: list[HistoryRecord], from_ts: float, to_ts: float) -> str:
     for timestamp in (start, (start + end) / 2, end):
         parts.append(
             f'<text x="{x(timestamp):.1f}" y="{height - 18}" '
-            f'text-anchor="middle" font-size="11" fill="#5b6b7a">'
+            f'text-anchor="middle" font-size="11" fill="#5b6b7a" '
+            f'data-epoch="{timestamp:.3f}" data-epoch-format="time">'
             f'{datetime.fromtimestamp(timestamp).strftime("%H:%M")}</text>'
         )
 
@@ -498,7 +562,8 @@ def render_report(
     for row in rows[-200:]:
         table_rows.append(
             "<tr>"
-            f"<td>{_format_timestamp(row.timestamp)}</td>"
+            f"<td data-epoch=\"{row.timestamp:.3f}\">"
+            f"{_format_timestamp(row.timestamp)}</td>"
             f"<td>{escape(_mode_label(row.mode))}</td>"
             f"<td>{escape(_fan_label(row.fan))}</td>"
             f"<td>{row.measured_temperature:.1f}</td>"
@@ -555,7 +620,7 @@ def render_report(
 <body>
 <header><h1>{title} temperature report</h1></header>
 <main>
-  <form class="toolbar" method="get" action="/kits/{escape(kit_name, quote=True)}/report">
+  <form class="toolbar" method="get" action="/kits/{escape(kit_name, quote=True)}/report" data-from="{from_ts:.3f}" data-to="{to_ts:.3f}">
     {token_input}
     <label>From <input type="datetime-local" name="from" value="{_format_input_timestamp(from_ts)}"></label>
     <label>To <input type="datetime-local" name="to" value="{_format_input_timestamp(to_ts)}"></label>
@@ -568,7 +633,7 @@ def render_report(
       <button type="button" data-zoom-out disabled>Zoom out</button>
     </div>
   </form>
-  <p class="note">Drag across the chart to zoom the time range. Zoom out restores the previous range.</p>
+  <p class="note">Times use your browser's timezone. Drag across the chart to zoom the time range. Zoom out restores the previous range.</p>
   <p class="note" id="report-updated" aria-live="polite">Auto-refresh every 60 s</p>
 
   <div id="report-body">

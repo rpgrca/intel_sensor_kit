@@ -94,6 +94,18 @@ class ReportTests(unittest.TestCase):
         self.assertIn("refreshReport", html)
         self.assertIn("setInterval", html)
 
+    def test_report_timestamps_use_browser_timezone(self) -> None:
+        html = render_report("office", ROWS, SUMMARY, 0.0, 120.0)
+
+        self.assertIn('data-epoch="0.000"', html)
+        self.assertIn('data-epoch="60.000"', html)
+        self.assertIn('data-epoch-format="time"', html)
+        self.assertIn('data-from="0.000" data-to="120.000"', html)
+        self.assertIn("applyLocalTimes", html)
+        self.assertIn("localDateTimeValue", html)
+        self.assertIn("addEventListener('submit'", html)
+        self.assertIn("Times use your browser's timezone", html)
+
     def test_report_chart_exposes_zoom_controls(self) -> None:
         html = render_report("office", ROWS, SUMMARY, 0.0, 120.0)
 
