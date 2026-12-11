@@ -39,6 +39,11 @@ class KitState:
     status: protocol.Status | None = None
     ir_status: protocol.IRStatus | None = None
     ir_status_at: float | None = None
+    learn_mode: bool = False
+    detected_codec: int | None = None
+    detected_codec_at: float | None = None
+    configured_codec: int | None = None
+    configured_sensor: int | None = None
     model: str | None = None
     firmware: str | None = None
     online: bool = False
@@ -201,6 +206,18 @@ class Agent:
             state.ir_status_at = self._wall_clock()
             changed = True
 
+        codec = protocol.parse_codec_notification(data)
+        if codec is not None:
+            state.detected_codec = codec
+            state.detected_codec_at = self._wall_clock()
+            changed = True
+
+        debug = protocol.parse_debug(data)
+        if debug is not None and debug.upper().startswith("LEARN MODE="):
+            value = debug.split("=", 1)[1].strip().upper()
+            state.learn_mode = value == "TRUE"
+            changed = True
+
         if changed:
             self._notify(state)
 
@@ -332,14 +349,29 @@ class Agent:
         return self.set_mode(name, mode, flags=flags)
 
     def set_learn_mode(self, name: str, enabled: bool) -> bool:
-        return self._send_custom(
+        result = self._send_custom(
             name,
             protocol.CUSTOM_LEARN_MODE,
             bytes([1 if enabled else 0]),
         )
+        if result:
+            state = self.get_state(name)
+            state.learn_mode = enabled
+            self._notify(state)
+        return result
 
     def set_codec(self, name: str, codec: int, sensor: int = 0) -> bool:
-        return self._send_custom(name, protocol.CUSTOM_SET_CODEC, bytes([codec, sensor]))
+        result = self._send_custom(
+            name,
+            protocol.CUSTOM_SET_CODEC,
+            bytes([codec, sensor]),
+        )
+        if result:
+            state = self.get_state(name)
+            state.configured_codec = codec
+            state.configured_sensor = sensor
+            self._notify(state)
+        return result
 
     def calibrate_and_store(self, name: str) -> bool:
         return self._send_custom(name, protocol.CUSTOM_CALIBRATE_STORE)

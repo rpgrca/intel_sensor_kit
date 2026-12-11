@@ -111,6 +111,35 @@ def ir_status_packet(
     )
 
 
+def codec_packet(
+    *,
+    source_mac: bytes = MAC,
+    codec: int = 60,
+    sequence: int = 0x95,
+) -> bytes:
+    return (
+        protocol.build_header(
+            protocol.MAC_NONE,
+            sequence,
+            protocol.CMD_CUSTOM,
+            source_mac=source_mac,
+        )
+        + bytes([protocol.CUSTOM_CODEC_NOTIFICATION, codec])
+    )
+
+
+def debug_packet(text: str, *, source_mac: bytes = MAC, sequence: int = 0xF5) -> bytes:
+    return (
+        protocol.build_header(
+            protocol.MAC_NONE,
+            sequence,
+            protocol.CMD_DEBUG,
+            source_mac=source_mac,
+        )
+        + text.encode("ascii")
+    )
+
+
 def enum_packet(
     source_mac: bytes = MAC,
     *,

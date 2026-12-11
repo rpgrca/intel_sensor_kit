@@ -320,6 +320,28 @@ class DaemonTests(unittest.TestCase):
         self.assertEqual(len(events.events), 2)
         self.assertEqual(events.events[-1]["kit"], "office")
 
+    def test_tick_publishes_setup_changes(self) -> None:
+        agent = StubAgent()
+        agent.states["office"] = state("office", status=None)
+        history = StubHistory()
+        events = StubEventBus()
+        daemon = Daemon(
+            agent,
+            history,
+            clock=lambda: 10.0,
+            wall_clock=lambda: 1000.0,
+            event_bus=events,
+        )
+
+        daemon.tick_once()
+        self.assertEqual(events.events, [])
+
+        agent.states["office"].detected_codec = 60
+        daemon.tick_once()
+
+        self.assertEqual(len(events.events), 1)
+        self.assertEqual(events.events[-1]["kit"], "office")
+
     def test_tick_publishes_status_changes(self) -> None:
         agent = StubAgent()
         agent.states["office"] = state("office")

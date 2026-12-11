@@ -169,6 +169,11 @@ Enter the API token (`test-token` in `config.local.json`) in the page. The token
 is stored in this browser's `localStorage`, so you only enter it once per
 browser.
 
+Each kit card has a **Setup** button for IR-unit binding/resync guidance,
+learning mode, the beep test, codec detection, codec/sensor storage, and
+calibration. A long press of the IR unit button factory-resets it; use the
+Setup panel only after re-binding it.
+
 Raw browser URLs can also use a query token:
 
 ```text

@@ -87,6 +87,10 @@ SCHEMAS: dict[str, Any] = {
                 "nullable": True,
                 "allOf": [{"$ref": "#/components/schemas/IRStatus"}],
             },
+            "learn_mode": {"type": "boolean"},
+            "detected_codec": {"type": "integer", "nullable": True},
+            "configured_codec": {"type": "integer", "nullable": True},
+            "configured_sensor": {"type": "integer", "nullable": True},
         },
     },
     "ModeRequest": {
@@ -133,6 +137,19 @@ SCHEMAS: dict[str, Any] = {
                     {"type": "integer", "enum": [1, 2, 3, 255]},
                 ]
             }
+        },
+    },
+    "LearnRequest": {
+        "type": "object",
+        "required": ["enabled"],
+        "properties": {"enabled": {"type": "boolean"}},
+    },
+    "CodecRequest": {
+        "type": "object",
+        "required": ["codec"],
+        "properties": {
+            "codec": {"type": "integer", "minimum": 0, "maximum": 255},
+            "sensor": {"type": "integer", "minimum": 0, "maximum": 255},
         },
     },
     "HistoryRecord": {
@@ -353,6 +370,79 @@ PATHS: dict[str, Any] = {
                     }
                 ),
                 "404": ERROR_RESPONSE,
+            },
+        }
+    },
+    "/kits/{name}/ir/query": {
+        "post": {
+            "summary": "Force an IR-unit status query",
+            "parameters": [NAME_PARAMETER],
+            "responses": {
+                "200": OK_RESPONSE,
+                "404": ERROR_RESPONSE,
+                "500": ERROR_RESPONSE,
+            },
+        }
+    },
+    "/kits/{name}/learn": {
+        "post": {
+            "summary": "Enter or leave IR learning mode",
+            "parameters": [NAME_PARAMETER],
+            "requestBody": {
+                "required": True,
+                "content": {
+                    "application/json": {
+                        "schema": {"$ref": "#/components/schemas/LearnRequest"}
+                    }
+                },
+            },
+            "responses": {
+                "200": OK_RESPONSE,
+                "400": ERROR_RESPONSE,
+                "404": ERROR_RESPONSE,
+                "500": ERROR_RESPONSE,
+            },
+        }
+    },
+    "/kits/{name}/beep": {
+        "post": {
+            "summary": "Send one learning-mode beep frame",
+            "parameters": [NAME_PARAMETER],
+            "responses": {
+                "200": OK_RESPONSE,
+                "404": ERROR_RESPONSE,
+                "500": ERROR_RESPONSE,
+            },
+        }
+    },
+    "/kits/{name}/codec": {
+        "post": {
+            "summary": "Store an IR codec and sensor mode",
+            "parameters": [NAME_PARAMETER],
+            "requestBody": {
+                "required": True,
+                "content": {
+                    "application/json": {
+                        "schema": {"$ref": "#/components/schemas/CodecRequest"}
+                    }
+                },
+            },
+            "responses": {
+                "200": OK_RESPONSE,
+                "400": ERROR_RESPONSE,
+                "404": ERROR_RESPONSE,
+                "500": ERROR_RESPONSE,
+            },
+        }
+    },
+    "/kits/{name}/calibrate": {
+        "post": {
+            "summary": "Calibrate vibration zero and store configuration",
+            "parameters": [NAME_PARAMETER],
+            "responses": {
+                "200": OK_RESPONSE,
+                "404": ERROR_RESPONSE,
+                "500": ERROR_RESPONSE,
             },
         }
     },

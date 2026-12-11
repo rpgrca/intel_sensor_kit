@@ -128,6 +128,14 @@ class Api:
                     {"ir": _ir_dict_for_state(state, self._clock())},
                 )
 
+            if (
+                method == "POST"
+                and len(segments) == 4
+                and segments[2] == "ir"
+                and segments[3] == "query"
+            ):
+                return _command(self.agent.query_ir(name))
+
             if method == "GET" and len(segments) == 3 and segments[2] == "report":
                 return self._report(name, parsed)
 
@@ -143,6 +151,14 @@ class Api:
                     return self._temperature(name, payload)
                 if action == "fan":
                     return self._fan(name, payload)
+                if action == "learn":
+                    return self._learn(name, payload)
+                if action == "beep":
+                    return _command(self.agent.beep(name))
+                if action == "codec":
+                    return self._codec(name, payload)
+                if action == "calibrate":
+                    return _command(self.agent.calibrate_and_store(name))
 
         return _error(404, "not found")
 
@@ -216,6 +232,24 @@ class Api:
             return _error(400, str(err))
         return _command(self.agent.set_fan(name, fan))
 
+    def _learn(self, name: str, payload: dict[str, Any] | None) -> ApiResponse:
+        if not payload or "enabled" not in payload:
+            return _error(400, "enabled is required")
+        enabled = payload["enabled"]
+        if not isinstance(enabled, bool):
+            return _error(400, "enabled must be a boolean")
+        return _command(self.agent.set_learn_mode(name, enabled))
+
+    def _codec(self, name: str, payload: dict[str, Any] | None) -> ApiResponse:
+        if not payload or "codec" not in payload:
+            return _error(400, "codec is required")
+        try:
+            codec = _parse_byte(payload["codec"], "codec")
+            sensor = _parse_byte(payload.get("sensor", 0), "sensor")
+        except (TypeError, ValueError) as err:
+            return _error(400, str(err))
+        return _command(self.agent.set_codec(name, codec, sensor))
+
     def snapshot(self) -> dict[str, Any]:
         """Return all kit states."""
         now = self._clock()
@@ -273,6 +307,10 @@ def _state_dict(state: KitState, now: float) -> dict[str, Any]:
         "last_error": state.last_error,
         "status": _status_dict(state.status) if state.status else None,
         "ir": _ir_dict_for_state(state, now),
+        "learn_mode": state.learn_mode,
+        "detected_codec": state.detected_codec,
+        "configured_codec": state.configured_codec,
+        "configured_sensor": state.configured_sensor,
     }
 
 
@@ -349,6 +387,14 @@ def _parse_timestamp(value: str) -> float:
             return datetime.fromisoformat(value).timestamp()
         except ValueError as err:
             raise ValueError("invalid timestamp") from err
+
+
+def _parse_byte(value: object, field: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise TypeError(f"{field} must be an integer")
+    if not 0 <= value <= 0xFF:
+        raise ValueError(f"{field} must be in 0..255")
+    return value
 
 
 def _parse_mode(value: object) -> int:

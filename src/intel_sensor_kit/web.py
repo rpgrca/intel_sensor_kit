@@ -32,6 +32,18 @@ INDEX_HTML = """<!doctype html>
   .state { margin: .65rem 0; font-size: .9rem; }
   .controls { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .75rem; }
   .controls input.temp { width: 5.5rem; }
+  .modal { position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center; padding: 1rem; background: rgba(0, 0, 0, .65); }
+  .modal[hidden] { display: none; }
+  .modal-card { width: min(760px, 100%); max-height: 90vh; overflow: auto; padding: 1rem 1.25rem; border: 1px solid #2a333d; border-radius: .75rem; background: #151b22; }
+  .modal-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+  .modal h2 { margin: 0; font-size: 1.1rem; }
+  .modal h3 { margin: 1rem 0 .35rem; font-size: .95rem; }
+  .modal ol { margin: .3rem 0 .6rem 1.2rem; padding: 0; }
+  .modal li { margin: .25rem 0; }
+  .setup-actions { display: flex; flex-wrap: wrap; gap: .4rem; align-items: end; margin: .5rem 0; }
+  .setup-actions label { display: flex; flex-direction: column; gap: .2rem; font-size: .8rem; color: #b9c6d2; }
+  .setup-actions input[type=number] { width: 6rem; }
+  #setup-state, #setup-log { white-space: pre-wrap; }
 </style>
 </head>
 <body>
@@ -50,10 +62,74 @@ INDEX_HTML = """<!doctype html>
 
 <main id="kits"></main>
 
+<div id="setup" class="modal" hidden>
+  <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="setup-title">
+    <div class="modal-head">
+      <h2 id="setup-title">IR unit setup</h2>
+      <button id="setup-close" type="button">Close</button>
+    </div>
+    <p id="setup-state" class="note"></p>
+
+    <section>
+      <h3>1. Bind or resync the IR unit</h3>
+      <ol>
+        <li>After charging, reinsert all three cells and <b>short-press</b> the IR unit button.</li>
+        <li>If it is still not recognized: remove one cell, press the IR unit link button,
+          hold the base link button for about 5 seconds until the base LED turns red,
+          then reinsert the cell.</li>
+        <li>Use <b>Refresh IR status</b> until RSSI and battery appear.</li>
+      </ol>
+      <p class="note">A <b>long press</b> factory-resets the IR unit and requires re-binding and
+        codec setup. Only use it intentionally.</p>
+      <button id="setup-query-ir" type="button">Refresh IR status</button>
+    </section>
+
+    <section>
+      <h3>2. Learn the codec and position the IR unit</h3>
+      <ol>
+        <li>Enter learning mode.</li>
+        <li>Point the original remote at the IR unit and press POWER twice.</li>
+        <li>Use the beep test and move the IR unit until the air conditioner beeps on each
+          emission; that is the mounting position.</li>
+      </ol>
+      <div class="setup-actions">
+        <button type="button" data-setup="learn-on">Enter learning mode</button>
+        <button type="button" data-setup="learn-off">Leave learning mode</button>
+        <button id="setup-beep" type="button">Beep once</button>
+        <button id="setup-beep-toggle" type="button">Start beep every 3 s</button>
+      </div>
+      <p>Detected codec: <b id="setup-codec">—</b></p>
+    </section>
+
+    <section>
+      <h3>3. Store the configuration</h3>
+      <div class="setup-actions">
+        <label>Codec <input id="setup-codec-input" type="number" min="0" max="255"></label>
+        <label>Sensor
+          <select id="setup-sensor">
+            <option value="0">0 — none / non-toggle</option>
+            <option value="1">1 — consumption outlet</option>
+            <option value="2">2 — vibration (IR on AC)</option>
+          </select>
+        </label>
+        <button id="setup-set-codec" type="button">Set codec</button>
+        <button id="setup-calibrate" type="button">Calibrate and store</button>
+      </div>
+      <p class="note">For the vibration sensor: attach the IR unit, turn the AC off, let it stop
+        completely, then calibrate. Leave learning mode when finished.</p>
+    </section>
+
+    <p id="setup-log" class="note" aria-live="polite"></p>
+  </div>
+</div>
+
 <script>
 const TOKEN_KEY = 'intel_sensor_kit_token';
 let token = localStorage.getItem(TOKEN_KEY) || '';
 let stream = null;
+let lastKits = [];
+let setupKitName = null;
+let beepTimer = null;
 
 const statusEl = document.getElementById('status');
 const kitsEl = document.getElementById('kits');
@@ -145,11 +221,14 @@ function kitCard(kit) {
       <select class="fan">${fans.map((f) => `<option${f === fan ? ' selected' : ''}>${f}</option>`).join('')}</select>
       <button data-action="apply">Apply</button>
       <button data-action="report">Report</button>
+      <button data-action="setup">Setup</button>
     </div>
   </article>`;
 }
 
 function render(kits) {
+  lastKits = kits;
+  if (setupKitName) renderSetup();
   if (!kits.length) {
     kitsEl.innerHTML = '<p>No kits configured.</p>';
     return;
@@ -197,12 +276,187 @@ kitsEl.addEventListener('click', (event) => {
     );
     return;
   }
+  if (action === 'setup') {
+    openSetup(name);
+    return;
+  }
   if (action === 'apply') {
     const mode = card.querySelector('.mode').value;
     const fan = card.querySelector('.fan').value;
     const temperature = Number(card.querySelector('.temp').value);
     command(name, 'mode', { mode, fan, temperature });
   }
+});
+
+function findKit(name) {
+  return lastKits.find((kit) => kit.name === name);
+}
+
+function setupLog(text) {
+  const log = document.getElementById('setup-log');
+  if (log) log.textContent = text;
+}
+
+function renderSetup() {
+  if (!setupKitName) return;
+  const kit = findKit(setupKitName);
+  const state = document.getElementById('setup-state');
+  const codec = document.getElementById('setup-codec');
+  if (!state || !codec) return;
+  if (!kit) {
+    state.textContent = 'This kit is no longer available.';
+    return;
+  }
+  const ir = kit.ir;
+  const parts = [];
+  if (!ir) {
+    parts.push('IR: no status yet');
+  } else if (!ir.present) {
+    parts.push('IR: offline, battery missing, or not recognized');
+  } else {
+    parts.push('IR: RSSI ' + ir.rssi + ', battery ' + ir.battery + ' mV' +
+      (ir.low_battery ? ' (LOW)' : ''));
+  }
+  parts.push('learning mode: ' + (kit.learn_mode ? 'on' : 'off'));
+  parts.push('detected codec: ' + (kit.detected_codec === null ||
+    kit.detected_codec === undefined ? '—' : kit.detected_codec));
+  if (kit.configured_codec !== null && kit.configured_codec !== undefined) {
+    parts.push('stored: codec ' + kit.configured_codec +
+      ', sensor ' + kit.configured_sensor);
+  }
+  state.textContent = parts.join(' · ');
+  codec.textContent = (kit.detected_codec === null ||
+    kit.detected_codec === undefined) ? '—' : String(kit.detected_codec);
+}
+
+function openSetup(name) {
+  stopBeeps();
+  setupKitName = name;
+  const title = document.getElementById('setup-title');
+  if (title) title.textContent = name + ' — IR unit setup';
+  const kit = findKit(name);
+  const codecInput = document.getElementById('setup-codec-input');
+  const sensorInput = document.getElementById('setup-sensor');
+  if (codecInput) {
+    const value = kit ? (kit.detected_codec ?? kit.configured_codec) : null;
+    codecInput.value = (value === null || value === undefined) ? '' : String(value);
+  }
+  if (sensorInput) {
+    const sensor = kit ? kit.configured_sensor : null;
+    sensorInput.value = (sensor === null || sensor === undefined) ? '0' : String(sensor);
+  }
+  document.getElementById('setup').hidden = false;
+  setupLog('');
+  renderSetup();
+  setupCommand('ir/query', undefined, 'IR status query');
+}
+
+function closeSetup() {
+  setupKitName = null;
+  stopBeeps();
+  document.getElementById('setup').hidden = true;
+}
+
+async function postSetup(action, payload) {
+  const headers = payload === undefined
+    ? authHeaders()
+    : authHeaders({ 'Content-Type': 'application/json' });
+  const response = await fetch(
+    '/kits/' + encodeURIComponent(setupKitName) + '/' + action,
+    {
+      method: 'POST',
+      headers,
+      body: payload === undefined ? undefined : JSON.stringify(payload),
+    }
+  );
+  if (!response.ok) {
+    const text = await response.text();
+    throw new Error('HTTP ' + response.status + (text ? ': ' + text : ''));
+  }
+}
+
+async function setupCommand(action, payload, label) {
+  if (!setupKitName) return;
+  setupLog('Sending ' + label + '…');
+  try {
+    await postSetup(action, payload);
+    setupLog(label + ' sent');
+    await load(false);
+    renderSetup();
+  } catch (err) {
+    setupLog('Error: ' + err.message);
+  }
+}
+
+async function beepOnce() {
+  if (!setupKitName) return;
+  try {
+    await postSetup('beep');
+    setupLog('beep sent');
+  } catch (err) {
+    setupLog('Beep error: ' + err.message);
+  }
+}
+
+function stopBeeps() {
+  if (beepTimer) {
+    clearInterval(beepTimer);
+    beepTimer = null;
+  }
+  const button = document.getElementById('setup-beep-toggle');
+  if (button) button.textContent = 'Start beep every 3 s';
+}
+
+function toggleBeeps() {
+  const button = document.getElementById('setup-beep-toggle');
+  if (beepTimer) {
+    stopBeeps();
+    setupLog('beep loop stopped');
+    return;
+  }
+  beepOnce();
+  beepTimer = setInterval(beepOnce, 3000);
+  if (button) button.textContent = 'Stop beeps';
+  setupLog('beep loop started (every 3 s)');
+}
+
+function applyCodec() {
+  const codecInput = document.getElementById('setup-codec-input');
+  const sensorInput = document.getElementById('setup-sensor');
+  const codec = Number(codecInput.value);
+  const sensor = Number(sensorInput.value);
+  if (!Number.isInteger(codec) || codec < 0 || codec > 255) {
+    setupLog('codec must be an integer between 0 and 255');
+    return;
+  }
+  setupCommand('codec', { codec, sensor },
+    'codec ' + codec + ' / sensor ' + sensor);
+}
+
+document.getElementById('setup-close').addEventListener('click', closeSetup);
+document.getElementById('setup').addEventListener('click', (event) => {
+  if (event.target.id === 'setup') closeSetup();
+});
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && setupKitName) closeSetup();
+});
+document.getElementById('setup').addEventListener('click', (event) => {
+  const button = event.target.closest('button[data-setup]');
+  if (!button) return;
+  if (button.dataset.setup === 'learn-on') {
+    setupCommand('learn', { enabled: true }, 'learning mode on');
+  } else if (button.dataset.setup === 'learn-off') {
+    setupCommand('learn', { enabled: false }, 'learning mode off');
+  }
+});
+document.getElementById('setup-query-ir').addEventListener('click', () => {
+  setupCommand('ir/query', undefined, 'IR status query');
+});
+document.getElementById('setup-beep').addEventListener('click', beepOnce);
+document.getElementById('setup-beep-toggle').addEventListener('click', toggleBeeps);
+document.getElementById('setup-set-codec').addEventListener('click', applyCodec);
+document.getElementById('setup-calibrate').addEventListener('click', () => {
+  setupCommand('calibrate', undefined, 'calibrate and store');
 });
 
 function connectStream() {

@@ -125,6 +125,7 @@ class Daemon:
         self.event_bus = event_bus
         self._last_signature: dict[str, tuple[object, ...]] = {}
         self._last_ir_signature: dict[str, tuple[object, ...]] = {}
+        self._last_setup_signature: dict[str, tuple[object, ...]] = {}
         self._enumerated = False
 
     def tick_once(self, now: float | None = None) -> None:
@@ -200,6 +201,26 @@ class Daemon:
             if self._last_ir_signature.get(name) == signature:
                 continue
             self._last_ir_signature[name] = signature
+            if self.event_bus is not None:
+                self.event_bus.publish(
+                    {
+                        "type": "update",
+                        "kit": name,
+                        "timestamp": wall_timestamp,
+                    }
+                )
+
+        for name, state in self.agent.states.items():
+            signature = (
+                state.learn_mode,
+                state.detected_codec,
+                state.configured_codec,
+                state.configured_sensor,
+            )
+            previous = self._last_setup_signature.get(name)
+            self._last_setup_signature[name] = signature
+            if previous is None or previous == signature:
+                continue
             if self.event_bus is not None:
                 self.event_bus.publish(
                     {

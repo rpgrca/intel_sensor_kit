@@ -322,6 +322,47 @@ class IRStatusTests(unittest.TestCase):
         self.assertFalse(protocol.IRStatus(0, 3723, "fe:46:10:3e:8b:aa").present)
         self.assertTrue(protocol.IRStatus(1, 3723, "fe:46:10:3e:8b:aa").present)
 
+    def test_parse_codec_notification(self) -> None:
+        packet = (
+            protocol.build_header(
+                ZERO_MAC,
+                0x95,
+                protocol.CMD_CUSTOM,
+                source_mac=SOURCE,
+            )
+            + bytes([protocol.CUSTOM_CODEC_NOTIFICATION, 60])
+        )
+
+        self.assertEqual(protocol.parse_codec_notification(packet), 60)
+
+    def test_parse_codec_notification_rejects_wrong_subcommand(self) -> None:
+        packet = (
+            protocol.build_header(
+                ZERO_MAC,
+                0x95,
+                protocol.CMD_CUSTOM,
+                source_mac=SOURCE,
+            )
+            + bytes([protocol.CUSTOM_IR_STATUS, 60])
+        )
+
+        self.assertIsNone(protocol.parse_codec_notification(packet))
+        self.assertIsNone(protocol.parse_codec_notification(b""))
+
+    def test_parse_debug_text(self) -> None:
+        packet = (
+            protocol.build_header(
+                ZERO_MAC,
+                0xF5,
+                protocol.CMD_DEBUG,
+                source_mac=SOURCE,
+            )
+            + b"LEARN MODE=TRUE\x00"
+        )
+
+        self.assertEqual(protocol.parse_debug(packet), "LEARN MODE=TRUE")
+        self.assertIsNone(protocol.parse_debug(b""))
+
     def test_parse_ir_status_rejects_wrong_subcommand(self) -> None:
         payload = bytes([90, 71, 0x8B, 0x0E]) + bytes(26) + bytes(6)
         packet = (

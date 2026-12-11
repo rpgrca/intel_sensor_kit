@@ -114,6 +114,9 @@ class ServerTests(unittest.TestCase):
         self.assertIn(b"localStorage", body)
         self.assertIn(b"API token", body)
         self.assertIn(b'data-action="report"', body)
+        self.assertIn(b'data-action="setup"', body)
+        self.assertIn(b"IR unit setup", body)
+        self.assertIn(b"learning mode", body.lower())
         self.assertIn(b"battery missing", body)
         self.assertIn(b"autoRefresh", body)
 

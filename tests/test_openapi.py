@@ -26,7 +26,12 @@ class OpenApiTests(unittest.TestCase):
             "/kits/{name}/fan",
             "/kits/{name}/history",
             "/kits/{name}/ir",
+            "/kits/{name}/ir/query",
             "/kits/{name}/report",
+            "/kits/{name}/learn",
+            "/kits/{name}/beep",
+            "/kits/{name}/codec",
+            "/kits/{name}/calibrate",
             "/events",
         ):
             with self.subTest(path=path):
@@ -44,6 +49,8 @@ class OpenApiTests(unittest.TestCase):
             "ModeRequest",
             "TemperatureRequest",
             "FanRequest",
+            "LearnRequest",
+            "CodecRequest",
             "HistoryRecord",
             "HistoryResponse",
         ):
@@ -54,6 +61,11 @@ class OpenApiTests(unittest.TestCase):
         for field in ("present", "low_battery", "age_seconds"):
             with self.subTest(field=field):
                 self.assertIn(field, ir_properties)
+
+        kit_properties = components["schemas"]["KitState"]["properties"]
+        for field in ("learn_mode", "detected_codec", "configured_codec", "configured_sensor"):
+            with self.subTest(field=field):
+                self.assertIn(field, kit_properties)
 
     def test_json_is_serializable(self) -> None:
         parsed = json.loads(OPENAPI_JSON)

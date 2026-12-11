@@ -13,6 +13,8 @@ from tests.helpers import (
     MAC,
     MAC2,
     FakeTransport,
+    codec_packet,
+    debug_packet,
     enum_packet,
     ir_status_packet,
     status_packet,
@@ -190,6 +192,50 @@ class AgentPacketTests(unittest.TestCase):
         self.assertEqual(state.ir_status.rssi, 71)
         self.assertEqual(state.ir_status.battery, 3723)
         self.assertEqual(state.ir_status_at, 123.0)
+
+    def test_codec_notification_updates_state(self) -> None:
+        updates = []
+        agent = Agent(
+            [config()],
+            transport=FakeTransport(),
+            clock=Clock(0.0),
+            wall_clock=Clock(321.0),
+            on_update=updates.append,
+        )
+
+        agent.handle_packet(codec_packet(codec=60), (HOST, 20910), now=1.0)
+
+        state = agent.states["office"]
+        self.assertEqual(state.detected_codec, 60)
+        self.assertEqual(state.detected_codec_at, 321.0)
+        self.assertEqual(len(updates), 1)
+
+    def test_debug_learn_mode_updates_state(self) -> None:
+        agent = Agent([config()], transport=FakeTransport(), clock=Clock(0.0))
+
+        agent.handle_packet(debug_packet("LEARN MODE=TRUE"), (HOST, 20910), now=1.0)
+        self.assertTrue(agent.states["office"].learn_mode)
+
+        agent.handle_packet(debug_packet("LEARN MODE=FALSE"), (HOST, 20910), now=1.0)
+        self.assertFalse(agent.states["office"].learn_mode)
+
+    def test_set_learn_mode_updates_state(self) -> None:
+        agent = Agent([config()], transport=FakeTransport())
+
+        self.assertTrue(agent.set_learn_mode("office", True))
+        self.assertTrue(agent.states["office"].learn_mode)
+
+        self.assertTrue(agent.set_learn_mode("office", False))
+        self.assertFalse(agent.states["office"].learn_mode)
+
+    def test_set_codec_updates_state(self) -> None:
+        agent = Agent([config()], transport=FakeTransport())
+
+        self.assertTrue(agent.set_codec("office", 60, sensor=2))
+
+        state = agent.states["office"]
+        self.assertEqual(state.configured_codec, 60)
+        self.assertEqual(state.configured_sensor, 2)
 
     def test_offline_after_timeout(self) -> None:
         clock = Clock(0.0)

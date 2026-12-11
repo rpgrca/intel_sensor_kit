@@ -341,3 +341,21 @@ def parse_ir_status(data: bytes) -> IRStatus | None:
         battery=int.from_bytes(data[19:21], "little"),
         ir_mac=ir_mac,
     )
+
+
+def parse_codec_notification(data: bytes) -> int | None:
+    """Parse a learned-codec notification (custom subcommand 95)."""
+    if (
+        len(data) < HEADER_SIZE + 2
+        or data[16] != CMD_CUSTOM
+        or data[17] != CUSTOM_CODEC_NOTIFICATION
+    ):
+        return None
+    return data[18]
+
+
+def parse_debug(data: bytes) -> str | None:
+    """Parse a debug text broadcast."""
+    if len(data) <= HEADER_SIZE or data[16] != CMD_DEBUG:
+        return None
+    return data[HEADER_SIZE:].decode("ascii", errors="replace").rstrip("\x00").strip()

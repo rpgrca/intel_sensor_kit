@@ -18,7 +18,7 @@ BGH/Solidmation Smart Control Kit (HPA-4911) ecosystem:
 
 At the end of this session:
 
-- Python test suite: **261 passed, 38 subtests, 96% coverage**, `ruff` clean.
+- Python test suite: **278 passed, 55 subtests, 96% coverage**, `ruff` clean.
 - Android JVM tests: **21 passed**; debug APK built and installed on the phone.
 - Daemon runs as a systemd user service with lingering enabled.
 - SQLite history lives outside the repository.
@@ -283,7 +283,7 @@ cd ~/src/intel_sensor_kit
 .venv/bin/python -m ruff check src tests
 ```
 
-- 261 tests, 38 subtests, 96% coverage at session end.
+- 278 tests, 55 subtests, 96% coverage at session end.
 - Unit tests use a fake transport; they never touch real hardware.
 - CI runs Ruff + Pytest on Python 3.10–3.13, enforces 90% coverage, and
   uploads `coverage.xml`.
@@ -315,6 +315,10 @@ JAVA_HOME=/opt/android-studio/jbr ./gradlew testDebugUnitTest assembleDebug
 - The main browser page auto-refreshes every 60 s and from SSE updates, but
   skips refreshes while a control or the token field is focused. The report
   page replaces only `#report-body` every 60 s, preserving the date form.
+- The browser **Setup** panel covers IR binding/resync guidance, learn mode,
+  beep test, codec detection (`custom 95`), codec/sensor storage, and
+  calibration. Base↔IR binding remains a physical button sequence and cannot
+  be issued over UDP.
 - Do not commit runtime data, local config, logs, or secrets.
 - Do not push commits; the user handles GitHub uploads.
 - Do not modify the archived `smart_kit_sdk` repository.

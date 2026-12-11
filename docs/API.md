@@ -72,6 +72,11 @@ the internet.
 | GET | `/kits/{name}/history?limit=100` | Recent status snapshots |
 | GET | `/kits/{name}/report?from=&to=` | Self-contained HTML history report |
 | GET | `/kits/{name}/ir` | Last IR unit status |
+| POST | `/kits/{name}/ir/query` | Force an IR status query |
+| POST | `/kits/{name}/learn` | Enter/leave IR learning mode |
+| POST | `/kits/{name}/beep` | Send one learning-mode beep |
+| POST | `/kits/{name}/codec` | Store codec and sensor mode |
+| POST | `/kits/{name}/calibrate` | Calibrate vibration zero and store |
 | GET | `/events` | Server-Sent Events live stream |
 
 ## Examples
@@ -188,6 +193,40 @@ The state response and `/kits/{name}/ir` include:
 
 IR changes also publish SSE `update` events, so an open browser page refreshes
 when the IR unit disappears or returns.
+
+## IR unit setup
+
+The browser UI has a **Setup** button on each kit. It guides the physical
+re-binding step and automates the software steps.
+
+Endpoints used by the panel:
+
+- `POST /kits/{name}/ir/query` — request a fresh IR status.
+- `POST /kits/{name}/learn` with `{"enabled": true|false}` — enter/leave
+  learning mode.
+- `POST /kits/{name}/beep` — one beep frame; the UI repeats it every 3 s.
+- `POST /kits/{name}/codec` with `{"codec": 0..255, "sensor": 0..255}` — store
+  the codec/sensor configuration.
+- `POST /kits/{name}/calibrate` — calibrate vibration zero and store.
+
+The kit sends learned codecs as custom subcommand `95`; the daemon exposes the
+latest value as `detected_codec` and publishes an SSE update when it changes.
+The state also includes `learn_mode`, `configured_codec`, and
+`configured_sensor`.
+
+The physical steps cannot be issued over UDP:
+
+1. After charging, reinsert all cells and **short-press** the IR unit button.
+2. If not recognized, remove one cell, press the IR-unit link button, hold the
+   base link button for ~5 s until the base LED turns red, then reinsert the
+   cell.
+3. Enter learning mode, point the original remote at the IR unit, and press
+   POWER twice.
+4. Use the beep test to position the IR unit, then set the codec/sensor and
+   calibrate/store. Leave learning mode when finished.
+
+A **long press** factory-resets the IR unit and requires re-binding and codec
+setup again.
 
 ## History and reports
 

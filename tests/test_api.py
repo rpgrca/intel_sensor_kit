@@ -97,6 +97,26 @@ class StubAgent:
         self.calls.append(("set_fan", name, fan))
         return self.result
 
+    def set_learn_mode(self, name: str, enabled: bool) -> bool:
+        self.calls.append(("set_learn_mode", name, enabled))
+        return self.result
+
+    def beep(self, name: str) -> bool:
+        self.calls.append(("beep", name))
+        return self.result
+
+    def set_codec(self, name: str, codec: int, sensor: int = 0) -> bool:
+        self.calls.append(("set_codec", name, codec, sensor))
+        return self.result
+
+    def calibrate_and_store(self, name: str) -> bool:
+        self.calls.append(("calibrate_and_store", name))
+        return self.result
+
+    def query_ir(self, name: str) -> bool:
+        self.calls.append(("query_ir", name))
+        return self.result
+
 
 class StubHistory:
     def __init__(self, rows: list[HistoryRecord] | None = None) -> None:
@@ -462,6 +482,104 @@ class ApiTests(unittest.TestCase):
         self.assertTrue(ir["present"])
         self.assertTrue(ir["low_battery"])
         self.assertAlmostEqual(ir["age_seconds"], 5.0)
+
+    def test_learn_endpoint(self) -> None:
+        api, agent, _ = self.make_api()
+
+        response, _ = self.call(
+            api,
+            "POST",
+            "/kits/office/learn",
+            payload={"enabled": True},
+        )
+
+        self.assertEqual(response.status, 200)
+        self.assertIn(("set_learn_mode", "office", True), agent.calls)
+
+    def test_learn_requires_enabled_boolean(self) -> None:
+        api, _, _ = self.make_api()
+
+        for body in ({}, {"enabled": "yes"}):
+            with self.subTest(body=body):
+                response, _ = self.call(
+                    api, "POST", "/kits/office/learn", payload=body
+                )
+                self.assertEqual(response.status, 400)
+
+    def test_beep_endpoint(self) -> None:
+        api, agent, _ = self.make_api()
+
+        response, _ = self.call(api, "POST", "/kits/office/beep")
+
+        self.assertEqual(response.status, 200)
+        self.assertIn(("beep", "office"), agent.calls)
+
+    def test_codec_endpoint(self) -> None:
+        api, agent, _ = self.make_api()
+
+        response, _ = self.call(
+            api,
+            "POST",
+            "/kits/office/codec",
+            payload={"codec": 60, "sensor": 2},
+        )
+
+        self.assertEqual(response.status, 200)
+        self.assertIn(("set_codec", "office", 60, 2), agent.calls)
+
+    def test_codec_defaults_to_sensor_zero(self) -> None:
+        api, agent, _ = self.make_api()
+
+        response, _ = self.call(
+            api,
+            "POST",
+            "/kits/office/codec",
+            payload={"codec": 50},
+        )
+
+        self.assertEqual(response.status, 200)
+        self.assertIn(("set_codec", "office", 50, 0), agent.calls)
+
+    def test_codec_validation(self) -> None:
+        api, _, _ = self.make_api()
+
+        for body in ({}, {"codec": -1}, {"codec": 256}, {"codec": "60"}):
+            with self.subTest(body=body):
+                response, _ = self.call(
+                    api, "POST", "/kits/office/codec", payload=body
+                )
+                self.assertEqual(response.status, 400)
+
+    def test_calibrate_endpoint(self) -> None:
+        api, agent, _ = self.make_api()
+
+        response, _ = self.call(api, "POST", "/kits/office/calibrate")
+
+        self.assertEqual(response.status, 200)
+        self.assertIn(("calibrate_and_store", "office"), agent.calls)
+
+    def test_query_ir_endpoint(self) -> None:
+        api, agent, _ = self.make_api()
+
+        response, _ = self.call(api, "POST", "/kits/office/ir/query")
+
+        self.assertEqual(response.status, 200)
+        self.assertIn(("query_ir", "office"), agent.calls)
+
+    def test_setup_state_fields(self) -> None:
+        state = make_state()
+        state.learn_mode = True
+        state.detected_codec = 60
+        state.configured_codec = 50
+        state.configured_sensor = 1
+        api = Api(StubAgent({"office": state}), StubHistory(), token=TOKEN)
+
+        kit = api.snapshot()["kits"][0]
+
+        self.assertTrue(kit["learn_mode"])
+        self.assertEqual(kit["detected_codec"], 60)
+        self.assertEqual(kit["configured_codec"], 50)
+        self.assertEqual(kit["configured_sensor"], 1)
 
     def test_query_token_auth(self) -> None:
         api, _, _ = self.make_api()
