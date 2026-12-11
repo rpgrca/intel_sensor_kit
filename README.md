@@ -68,7 +68,7 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the proposed design.
 
 ```bash
 python3 -m venv .venv
-.venv/bin/pip install -e .
+.venv/bin/pip install -r requirements.txt
 
 # Find kits on your LAN
 .venv/bin/intel-sensor-kit discover --subnet 192.168.1.0/24
@@ -260,10 +260,33 @@ the internet without HTTPS or a reverse proxy.
 
 ```bash
 python3 -m venv .venv
-.venv/bin/pip install -e '.[dev]'
+.venv/bin/pip install -r requirements.txt
 .venv/bin/python -m pytest
 .venv/bin/python -m ruff check src tests
 ```
+
+`requirements.txt` installs the package in editable mode plus the test, lint,
+and mutation-testing tools (`pytest`, `pytest-cov`, `ddt`, `ruff`, and
+`mutmut`).
+
+Mutation testing:
+
+```bash
+# Full run; this writes the mutants/ working directory (gitignored).
+.venv/bin/mutmut run
+
+# Show surviving mutants, or every mutant with its status.
+.venv/bin/mutmut results
+.venv/bin/mutmut results --all true
+```
+
+The mutmut configuration lives in `setup.cfg` and runs the pytest suite.
+
+At the last full run: **4,178 mutants, 3,315 killed, 837 survived, 4 timeouts,
+22 skipped** (about 79.8% of non-skipped mutants killed). Most survivors are
+argparse help/description text, SVG layout and HTML string formatting, and
+defensive/error-message branches. Prefer behavioral tests when adding coverage;
+do not chase help-text or purely visual mutations.
 
 Tests use a fake transport and never touch real hardware. The protocol,
 client, agent, API, and daemon layers are covered by unit tests; integration

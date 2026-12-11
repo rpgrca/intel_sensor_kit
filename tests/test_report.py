@@ -77,6 +77,19 @@ class ReportTests(unittest.TestCase):
         self.assertIn("On time", html)
         self.assertIn("Off time", html)
         self.assertIn("02:00", html)  # 120 seconds on
+        self.assertIn('<svg viewBox="0 0 960 320"', html)
+        self.assertIn('x="70" y="20" width="860" height="250"', html)
+        self.assertIn('x="70.0" y="20" width="430.0" height="250" fill="#e1f4e8"', html)
+        self.assertIn('x="500.0" y="20" width="430.0" height="250" fill="#e7ebf0"', html)
+        self.assertIn(
+            'points="70.0,220.0 500.0,170.0 930.0,120.0"',
+            html,
+        )
+        self.assertIn(
+            'points="70.0,120.0 500.0,120.0 930.0,70.0"',
+            html,
+        )
+        self.assertIn("<title>office temperature report</title>", html)
         self.assertIn('id="report-body"', html)
         self.assertIn("refreshReport", html)
         self.assertIn("setInterval", html)
@@ -120,6 +133,7 @@ class ReportTests(unittest.TestCase):
         html = render_report("<office>", ROWS, SUMMARY, 0.0, 120.0)
 
         self.assertIn("&lt;office&gt;", html)
+        self.assertIn("<title>&lt;office&gt; temperature report</title>", html)
 
     def test_format_duration(self) -> None:
         self.assertEqual(format_duration(0), "0:00")

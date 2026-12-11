@@ -135,6 +135,66 @@ class ConfigTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             load_config(path)
 
+    def test_load_config_rejects_non_object_root(self) -> None:
+        with self.assertRaisesRegex(TypeError, "configuration root must be an object"):
+            load_config(self.write([]))
+
+    def test_load_config_rejects_non_object_kit(self) -> None:
+        with self.assertRaisesRegex(TypeError, "kit #0 must be an object"):
+            load_config(self.write({"kits": ["office"]}))
+
+    def test_load_config_rejects_non_object_http(self) -> None:
+        data = dict(CONFIG)
+        data["http"] = "127.0.0.1"
+        with self.assertRaisesRegex(TypeError, "'http' must be an object"):
+            load_config(self.write(data))
+
+    def test_load_config_rejects_bad_api_token(self) -> None:
+        data = dict(CONFIG)
+        data["api_token"] = 123
+        with self.assertRaisesRegex(ValueError, "'api_token' must be a string"):
+            load_config(self.write(data))
+
+    def test_load_config_rejects_non_positive_tick_interval(self) -> None:
+        data = dict(CONFIG)
+        data["tick_interval"] = 0
+        with self.assertRaisesRegex(ValueError, "'tick_interval' must be positive"):
+            load_config(self.write(data))
+
+    def test_load_config_required_field_message(self) -> None:
+        with self.assertRaisesRegex(
+            ValueError,
+            r"kit #0 is missing a non-empty 'name'",
+        ):
+            load_config(self.write({"kits": [{"host": "h", "mac": "m"}]}))
+
+    def test_load_config_invalid_json_message(self) -> None:
+        path = Path(self.tmp.name) / "broken.json"
+        path.write_text("{not-json", encoding="utf-8")
+
+        with self.assertRaisesRegex(ValueError, "invalid JSON in"):
+            load_config(path)
+
+    def test_load_config_custom_kit_options(self) -> None:
+        config = load_config(
+            self.write(
+                {
+                    "kits": [
+                        {
+                            "name": "office",
+                            "host": "192.168.1.50",
+                            "mac": "ac:cf:23:77:fb:fe",
+                            "ir_interval": 30.0,
+                            "battery_low_mv": 3300,
+                        }
+                    ]
+                }
+            )
+        )
+
+        self.assertEqual(config.kits[0].ir_interval, 30.0)
+        self.assertEqual(config.kits[0].battery_low_mv, 3300)
+
 
 class StubAgent:
     def __init__(self) -> None:
@@ -251,9 +311,27 @@ class DaemonTests(unittest.TestCase):
         daemon.tick_once()
         self.assertEqual(agent.ir_queries, ["office"])
 
+        now["value"] = 70.0
+        daemon.tick_once()
+        self.assertEqual(agent.ir_queries, ["office", "office"])
+
         now["value"] = 70.1
         daemon.tick_once()
         self.assertEqual(agent.ir_queries, ["office", "office"])
+
+    def test_tick_uses_explicit_now_instead_of_clock(self) -> None:
+        agent = StubAgent()
+        agent.states["office"] = state("office")
+        daemon = Daemon(
+            agent,
+            StubHistory(),
+            clock=lambda: 999.0,
+            wall_clock=lambda: 1000.0,
+        )
+
+        daemon.tick_once(now=42.0)
+
+        self.assertEqual(agent.ticks, [42.0])
 
     def test_tick_queries_missing_ir_unit_faster(self) -> None:
         now = {"value": 10.0}

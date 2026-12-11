@@ -166,6 +166,32 @@ class AgentPacketTests(unittest.TestCase):
         self.assertFalse(state.online)
         self.assertEqual(updates, [])
 
+    def test_packet_from_known_mac_on_another_host_uses_mac(self) -> None:
+        agent = Agent([config()], transport=FakeTransport(), clock=Clock(0.0))
+
+        agent.handle_packet(
+            status_packet(source_mac=MAC),
+            (HOST2, 20910),
+            now=1.0,
+        )
+
+        state = agent.states["office"]
+        self.assertIsNotNone(state.status)
+        self.assertTrue(state.online)
+
+    def test_packet_from_known_host_uses_host_fallback(self) -> None:
+        agent = Agent([config()], transport=FakeTransport(), clock=Clock(0.0))
+
+        agent.handle_packet(
+            status_packet(source_mac=MAC2),
+            (HOST, 20910),
+            now=1.0,
+        )
+
+        state = agent.states["office"]
+        self.assertIsNotNone(state.status)
+        self.assertTrue(state.online)
+
     def test_enumeration_updates_model_and_firmware(self) -> None:
         agent = Agent([config()], transport=FakeTransport(), clock=Clock(0.0))
 
@@ -379,6 +405,27 @@ class AgentControlTests(unittest.TestCase):
 
         self.assertTrue(agent.set_turbo("office", True))
         self.assertEqual(transport.sent[-1][0][17:], bytes.fromhex("010308c409"))
+
+    def test_set_mode_uses_defaults_without_cached_status(self) -> None:
+        transport = FakeTransport()
+        agent = Agent([config()], transport=transport)
+
+        self.assertTrue(agent.set_mode("office", protocol.MODE_COOL))
+
+        packet = transport.sent[-1][0]
+        self.assertEqual(packet[16], protocol.CMD_SET_MODE)
+        self.assertEqual(
+            packet[17:22],
+            bytes(
+                [
+                    protocol.MODE_COOL,
+                    protocol.FAN_LOW,
+                    0,
+                    0x60,
+                    0x09,
+                ]
+            ),
+        )
 
     def test_learning_helpers(self) -> None:
         agent, transport = self.make_agent()

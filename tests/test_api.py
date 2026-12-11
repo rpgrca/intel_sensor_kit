@@ -438,6 +438,17 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(data["ir"]["battery"], 3723)
         self.assertTrue(data["ir"]["present"])
         self.assertFalse(data["ir"]["low_battery"])
+        self.assertEqual(
+            set(data["ir"]),
+            {
+                "rssi",
+                "battery",
+                "ir_mac",
+                "present",
+                "low_battery",
+                "age_seconds",
+            },
+        )
 
     def test_ir_status_reports_missing_unit(self) -> None:
         missing = make_state(
@@ -616,6 +627,182 @@ class ApiTests(unittest.TestCase):
 
         self.assertEqual(response.status, 404)
         self.assertEqual(data["error"], "not found")
+
+    def test_state_dict_has_exact_keys(self) -> None:
+        api, _, _ = self.make_api()
+
+        self.assertEqual(
+            set(api.state_dict("office")),
+            {
+                "name",
+                "host",
+                "mac",
+                "model",
+                "firmware",
+                "online",
+                "last_seen",
+                "last_subscribe",
+                "last_poll",
+                "failures",
+                "last_error",
+                "status",
+                "ir",
+                "learn_mode",
+                "detected_codec",
+                "configured_codec",
+                "configured_sensor",
+            },
+        )
+
+    def test_status_dict_has_exact_keys_and_unknown_labels(self) -> None:
+        unknown = protocol.Status(
+            mode=99,
+            fan=98,
+            flags=0,
+            measured_temperature=20.0,
+            target_temperature=21.0,
+            timer_on_minutes=0,
+            timer_off_minutes=0,
+        )
+        api = Api(
+            StubAgent({"office": make_state(status=unknown)}),
+            StubHistory(),
+            token=TOKEN,
+        )
+
+        status = api.state_dict("office")["status"]
+
+        self.assertEqual(
+            set(status),
+            {
+                "mode",
+                "mode_raw",
+                "fan",
+                "fan_raw",
+                "flags",
+                "is_on",
+                "measured_temperature",
+                "target_temperature",
+                "timer_on_minutes",
+                "timer_off_minutes",
+            },
+        )
+        self.assertEqual(status["mode"], "unknown(99)")
+        self.assertEqual(status["fan"], "unknown(98)")
+        self.assertEqual(status["mode_raw"], 99)
+        self.assertEqual(status["fan_raw"], 98)
+        self.assertEqual(status["flags"], 0)
+        self.assertTrue(status["is_on"])
+        self.assertEqual(status["measured_temperature"], 20.0)
+        self.assertEqual(status["target_temperature"], 21.0)
+        self.assertEqual(status["timer_on_minutes"], 0)
+        self.assertEqual(status["timer_off_minutes"], 0)
+
+    def test_history_dict_has_exact_keys(self) -> None:
+        api, _, _ = self.make_api()
+
+        response, data = self.call(api, "GET", "/kits/office/history")
+
+        self.assertEqual(response.status, 200)
+        self.assertEqual(
+            set(data["history"][0]),
+            {
+                "timestamp",
+                "kit",
+                "online",
+                "mode",
+                "mode_raw",
+                "fan",
+                "fan_raw",
+                "flags",
+                "measured_temperature",
+                "target_temperature",
+                "timer_on_minutes",
+                "timer_off_minutes",
+            },
+        )
+
+    def test_control_error_messages(self) -> None:
+        api, _, _ = self.make_api()
+        cases = [
+            ("mode", {"mode": True}, "invalid mode"),
+            ("mode", {"mode": 99}, "invalid mode"),
+            ("mode", {"mode": "invalid"}, "invalid mode"),
+            ("mode", {"mode": "cool", "fan": True}, "invalid fan"),
+            ("mode", {"mode": "cool", "fan": 99}, "invalid fan"),
+            ("mode", {"mode": "cool", "fan": "invalid"}, "invalid fan"),
+            ("mode", {"mode": "cool", "flags": True}, "invalid flags"),
+            ("mode", {"mode": "cool", "flags": 300}, "invalid flags"),
+            (
+                "mode",
+                {"mode": "cool", "temperature": "warm"},
+                "invalid temperature",
+            ),
+            ("temperature", {"temperature": True}, "invalid temperature"),
+            ("fan", {"fan": True}, "invalid fan"),
+            ("fan", {"fan": 99}, "invalid fan"),
+        ]
+
+        for action, payload, message in cases:
+            with self.subTest(action=action, payload=payload):
+                response, data = self.call(
+                    api,
+                    "POST",
+                    f"/kits/office/{action}",
+                    payload=payload,
+                )
+                self.assertEqual(response.status, 400)
+                self.assertEqual(data["error"], message)
+
+    def test_json_error_messages(self) -> None:
+        api, _, _ = self.make_api()
+        headers = {
+            "Authorization": f"Bearer {TOKEN}",
+            "Content-Type": "application/json",
+        }
+
+        response = api.handle("POST", "/kits/office/on", headers, b"{bad")
+        self.assertEqual(response.status, 400)
+        self.assertEqual(json.loads(response.body)["error"], "invalid JSON")
+
+        response = api.handle("POST", "/kits/office/on", headers, b"[]")
+        self.assertEqual(response.status, 400)
+        self.assertEqual(
+            json.loads(response.body)["error"],
+            "JSON body must be an object",
+        )
+
+    def test_method_is_case_insensitive(self) -> None:
+        api, _, _ = self.make_api()
+
+        response = api.handle(
+            "get",
+            "/kits",
+            {"Authorization": f"Bearer {TOKEN}"},
+            b"",
+        )
+
+        self.assertEqual(response.status, 200)
+
+    def test_codec_error_messages(self) -> None:
+        api, _, _ = self.make_api()
+        cases = [
+            ({"codec": True}, "codec must be an integer"),
+            ({"codec": 300}, "codec must be in 0..255"),
+            ({"codec": 50, "sensor": True}, "sensor must be an integer"),
+            ({"codec": 50, "sensor": 300}, "sensor must be in 0..255"),
+        ]
+
+        for payload, message in cases:
+            with self.subTest(payload=payload):
+                response, data = self.call(
+                    api,
+                    "POST",
+                    "/kits/office/codec",
+                    payload=payload,
+                )
+                self.assertEqual(response.status, 400)
+                self.assertEqual(data["error"], message)
 
 
 if __name__ == "__main__":

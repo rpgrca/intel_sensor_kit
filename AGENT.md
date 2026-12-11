@@ -18,7 +18,7 @@ BGH/Solidmation Smart Control Kit (HPA-4911) ecosystem:
 
 At the end of this session:
 
-- Python test suite: **278 passed, 55 subtests, 96% coverage**, `ruff` clean.
+- Python test suite: **311 passed, 75 subtests, 96% coverage**, `ruff` clean.
 - Android JVM tests: **21 passed**; debug APK built and installed on the phone.
 - Daemon runs as a systemd user service with lingering enabled.
 - SQLite history lives outside the repository.
@@ -283,7 +283,10 @@ cd ~/src/intel_sensor_kit
 .venv/bin/python -m ruff check src tests
 ```
 
-- 278 tests, 55 subtests, 96% coverage at session end.
+- 311 tests, 75 subtests, 96% coverage at session end.
+- Mutation baseline: 4,178 mutants, 3,315 killed, 837 survived, 4 timeouts,
+  22 skipped (~79.8% non-skipped killed).
+- mutmut configuration is in `setup.cfg`; `requirements.txt` installs mutmut.
 - Unit tests use a fake transport; they never touch real hardware.
 - CI runs Ruff + Pytest on Python 3.10–3.13, enforces 90% coverage, and
   uploads `coverage.xml`.
@@ -321,6 +324,9 @@ JAVA_HOME=/opt/android-studio/jbr ./gradlew testDebugUnitTest assembleDebug
   be issued over UDP. While learning mode is active, don't use the remote for
   normal control; only press POWER twice when prompted.
 - Do not commit runtime data, local config, logs, or secrets.
+- Mutation testing: run `.venv/bin/mutmut run`; results live in the gitignored
+  `mutants/` directory. Focus on behavioral survivors, not argparse help text
+  or SVG/HTML formatting.
 - Do not push commits; the user handles GitHub uploads.
 - Do not modify the archived `smart_kit_sdk` repository.
 
@@ -328,7 +334,8 @@ JAVA_HOME=/opt/android-studio/jbr ./gradlew testDebugUnitTest assembleDebug
 
 1. `cd ~/src/intel_sensor_kit && git status` and review the current commit.
 2. Recreate the Python environment:
-   `python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'`.
+   `python3 -m venv .venv && .venv/bin/pip install -r requirements.txt`.
+   This includes pytest, ruff, and mutmut.
 3. Restore `config.local.json` from a private backup (kit hosts/MACs, token,
    `db_path` under `~/.local/state/intel_sensor_kit/`, `http.host: 0.0.0.0`).
 4. Install the service:

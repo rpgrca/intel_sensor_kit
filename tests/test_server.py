@@ -121,6 +121,26 @@ class ServerTests(unittest.TestCase):
         self.assertIn(b"battery missing", body)
         self.assertIn(b"autoRefresh", body)
 
+    def test_index_html_alias(self) -> None:
+        status, body = self.request("GET", "/index.html")
+
+        self.assertEqual(status, 200)
+        self.assertIn(b"<html", body.lower())
+
+    def test_response_headers(self) -> None:
+        connection = http.client.HTTPConnection(self.host, self.port, timeout=2)
+        try:
+            connection.request("GET", "/health")
+            response = connection.getresponse()
+            body = response.read()
+            self.assertEqual(response.getheader("Content-Type"), "application/json")
+            self.assertEqual(
+                response.getheader("Content-Length"),
+                str(len(body)),
+            )
+        finally:
+            connection.close()
+
     def test_openapi_json(self) -> None:
         status, body = self.request("GET", "/openapi.json")
 
@@ -194,9 +214,13 @@ class SseServerTests(unittest.TestCase):
         self.server.server_close()
         self.thread.join(timeout=2)
 
-    def open_events(self, path: str) -> tuple[http.client.HTTPConnection, http.client.HTTPResponse]:
+    def open_events(
+        self,
+        path: str,
+        headers: dict[str, str] | None = None,
+    ) -> tuple[http.client.HTTPConnection, http.client.HTTPResponse]:
         connection = http.client.HTTPConnection(self.host, self.port, timeout=2)
-        connection.request("GET", path)
+        connection.request("GET", path, headers=headers or {})
         response = connection.getresponse()
         return connection, response
 
@@ -253,6 +277,19 @@ class SseServerTests(unittest.TestCase):
             self.assertEqual(response.status, 401)
             body = json.loads(response.read())
             self.assertEqual(body["error"], "unauthorized")
+        finally:
+            connection.close()
+
+    def test_sse_accepts_header_authorization(self) -> None:
+        connection, response = self.open_events(
+            "/events",
+            {"Authorization": "Bearer secret"},
+        )
+        try:
+            self.assertEqual(response.status, 200)
+            event, data = self.read_event(response)
+            self.assertEqual(event, "snapshot")
+            self.assertEqual(data["kits"][0]["name"], "office")  # type: ignore[index]
         finally:
             connection.close()
 

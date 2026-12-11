@@ -5,6 +5,7 @@ from __future__ import annotations
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from intel_sensor_kit import protocol
 from intel_sensor_kit.history import HistoryStore, HistorySummary
@@ -38,6 +39,12 @@ class HistoryStoreTests(unittest.TestCase):
 
     def tearDown(self) -> None:
         self.store.close()
+
+    def test_default_path_uses_in_memory_database(self) -> None:
+        with patch("intel_sensor_kit.history.sqlite3.connect") as connect:
+            HistoryStore()
+
+        connect.assert_called_once_with(":memory:", check_same_thread=False)
 
     def test_record_and_recent(self) -> None:
         self.store.record("office", STATUS, timestamp=1.0, online=True)
@@ -79,6 +86,29 @@ class HistoryStoreTests(unittest.TestCase):
     def test_recent_rejects_non_positive_limit(self) -> None:
         with self.assertRaises(ValueError):
             self.store.recent(limit=0)
+
+    def test_recent_default_limit_is_100(self) -> None:
+        for index in range(101):
+            self.store.record(
+                "office",
+                STATUS,
+                timestamp=float(index),
+                online=True,
+            )
+
+        rows = self.store.recent()
+
+        self.assertEqual(len(rows), 100)
+        self.assertEqual(rows[0].timestamp, 100.0)
+        self.assertEqual(rows[-1].timestamp, 1.0)
+
+    def test_recent_accepts_limit_one(self) -> None:
+        self.store.record("office", STATUS, timestamp=1.0)
+        self.store.record("office", STATUS, timestamp=2.0)
+
+        rows = self.store.recent("office", limit=1)
+
+        self.assertEqual([row.timestamp for row in rows], [2.0])
 
     def test_range_filters_and_orders(self) -> None:
         self.store.record("office", STATUS, timestamp=1.0)

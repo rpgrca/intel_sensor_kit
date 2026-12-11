@@ -13,6 +13,34 @@ from unittest.mock import patch
 from intel_sensor_kit import cli
 
 
+class CliParserTests(unittest.TestCase):
+    def test_parser_identity(self) -> None:
+        parser = cli._build_parser()
+
+        self.assertEqual(parser.prog, "intel-sensor-kit")
+        self.assertIn("Local-first", parser.description)
+
+    def test_parser_has_expected_subcommands(self) -> None:
+        parser = cli._build_parser()
+
+        subparsers = next(
+            action
+            for action in parser._actions
+            if action.dest == "command"
+        )
+        self.assertEqual(
+            set(subparsers.choices),
+            {"discover", "status", "control", "ir", "learn", "beep"},
+        )
+
+    def test_version_output(self) -> None:
+        output = StringIO()
+        with redirect_stdout(output), self.assertRaises(SystemExit) as raised:
+            cli.main(["--version"])
+        self.assertEqual(raised.exception.code, 0)
+        self.assertIn("0.1.0", output.getvalue())
+
+
 class CliTests(unittest.TestCase):
     def test_version_exits_zero(self) -> None:
         with self.assertRaises(SystemExit) as raised:

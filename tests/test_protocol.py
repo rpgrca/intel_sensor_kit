@@ -292,6 +292,49 @@ class EnumerationTests(unittest.TestCase):
 
         self.assertIsNone(protocol.parse_enumeration(packet))
 
+    def test_parse_enumeration_rejects_wrong_command(self) -> None:
+        packet = (
+            protocol.build_header(
+                ZERO_MAC,
+                0x77,
+                protocol.CMD_STATUS,
+                source_mac=SOURCE,
+            )
+            + bytes([protocol.JOIN_ENUMERATE_RESPONSE])
+            + self.TEXT.encode("ascii")
+        )
+
+        self.assertIsNone(protocol.parse_enumeration(packet))
+
+    def test_parse_enumeration_rejects_header_only(self) -> None:
+        packet = protocol.build_header(
+            ZERO_MAC,
+            0x77,
+            protocol.CMD_JOIN,
+            source_mac=SOURCE,
+        )
+
+        self.assertIsNone(protocol.parse_enumeration(packet))
+
+    def test_parse_enumeration_without_firmware(self) -> None:
+        packet = (
+            protocol.build_header(
+                ZERO_MAC,
+                0x77,
+                protocol.CMD_JOIN,
+                source_mac=SOURCE,
+            )
+            + bytes([protocol.JOIN_ENUMERATE_RESPONSE])
+            + b"HPA-4911"
+        )
+
+        enumeration = protocol.parse_enumeration(packet)
+
+        self.assertIsNotNone(enumeration)
+        assert enumeration is not None
+        self.assertEqual(enumeration.device_model, "HPA-4911")
+        self.assertEqual(enumeration.firmware_version, "")
+
 
 class IRStatusTests(unittest.TestCase):
     def test_parse_ir_status(self) -> None:
@@ -395,12 +438,16 @@ class ProtocolEdgeCaseTests(unittest.TestCase):
             protocol.format_mac(b"\x00" * 5)
 
     def test_build_header_rejects_bad_source_mac(self) -> None:
-        with self.assertRaises(ValueError):
+        with self.assertRaisesRegex(ValueError, "source_mac must be 6 bytes"):
             protocol.build_header(DEST, 0, protocol.CMD_PING, source_mac=b"\x00" * 5)
 
     def test_build_header_rejects_bad_destination_mac(self) -> None:
-        with self.assertRaises(ValueError):
+        with self.assertRaisesRegex(ValueError, "destination_mac must be 6 bytes"):
             protocol.build_header(b"\x00" * 5, 0, protocol.CMD_PING)
+
+    def test_build_header_rejects_out_of_range_command_message(self) -> None:
+        with self.assertRaisesRegex(ValueError, "command must be in 0..255"):
+            protocol.build_header(DEST, 0, 256)
 
     def test_build_header_rejects_out_of_range_fields(self) -> None:
         with self.assertRaises(ValueError):
@@ -432,6 +479,32 @@ class ProtocolEdgeCaseTests(unittest.TestCase):
                 flags=0,
                 temperature=400.0,
             )
+
+    def test_build_set_mode_temperature_boundaries(self) -> None:
+        for temperature in (-327.68, 327.67):
+            with self.subTest(temperature=temperature):
+                protocol.build_set_mode(
+                    DEST,
+                    0,
+                    mode=protocol.MODE_COOL,
+                    fan=protocol.FAN_LOW,
+                    flags=0,
+                    temperature=temperature,
+                )
+
+        for temperature in (-327.69, 327.68):
+            with self.subTest(temperature=temperature), self.assertRaisesRegex(
+                ValueError,
+                "temperature out of range",
+            ):
+                protocol.build_set_mode(
+                    DEST,
+                    0,
+                    mode=protocol.MODE_COOL,
+                    fan=protocol.FAN_LOW,
+                    flags=0,
+                    temperature=temperature,
+                )
 
     def test_build_set_mode_rejects_out_of_range_fields(self) -> None:
         for kwargs in (

@@ -551,10 +551,11 @@ class DiscoveryTests(unittest.TestCase):
         self.assertTrue(all(device.model == "HPA-4911" for device in devices))
         self.assertTrue(all(device.firmware == "1.0.0.17" for device in devices))
         self.assertEqual(len(transport.sent), 2)
-        for request, _ in transport.sent:
+        for request, address in transport.sent:
             self.assertEqual(request[7:13], protocol.MAC_BROADCAST)
             self.assertEqual(request[16], protocol.CMD_JOIN)
             self.assertEqual(request[17], protocol.JOIN_ENUMERATE_ALL)
+            self.assertEqual(address[1], 20910)
 
     def test_device_dataclass(self) -> None:
         device = Device(
