@@ -24,6 +24,48 @@ FAN_LABELS = {
     protocol.FAN_AUTO: "auto",
 }
 
+REPORT_REFRESH_SCRIPT = """<script>
+const REPORT_REFRESH_MS = 60000;
+let reportBody = document.getElementById('report-body');
+const reportNote = document.getElementById('report-updated');
+const reportForm = document.querySelector('form.toolbar');
+
+function refreshReportUrl() {
+  const url = new URL(window.location.href);
+  const tokenInput = reportForm && reportForm.querySelector('input[name="token"]');
+  if (tokenInput && tokenInput.value && !url.searchParams.has('token')) {
+    url.searchParams.set('token', tokenInput.value);
+  }
+  return url.toString();
+}
+
+function setReportNote(text) {
+  if (reportNote) reportNote.textContent = text;
+}
+
+async function refreshReport() {
+  if (document.hidden || !reportBody) return;
+  try {
+    const response = await fetch(refreshReportUrl(), { cache: 'no-store' });
+    if (!response.ok) throw new Error('HTTP ' + response.status);
+    const text = await response.text();
+    const doc = new DOMParser().parseFromString(text, 'text/html');
+    const fresh = doc.getElementById('report-body');
+    if (!fresh) throw new Error('missing report body');
+    reportBody.replaceWith(fresh);
+    reportBody = fresh;
+    setReportNote('Updated ' + new Date().toLocaleTimeString() +
+      ' · auto-refresh every 60 s');
+  } catch (error) {
+    setReportNote('Auto-refresh failed; retrying…');
+  }
+}
+
+setReportNote('Updated ' + new Date().toLocaleTimeString() +
+  ' · auto-refresh every 60 s');
+setInterval(refreshReport, REPORT_REFRESH_MS);
+</script>"""
+
 
 def format_duration(seconds: float) -> str:
     """Format a duration as M:SS or H:MM:SS."""
@@ -265,20 +307,24 @@ def render_report(
     <label>To <input type="datetime-local" name="to" value="{_format_input_timestamp(to_ts)}"></label>
     <button type="submit">Update report</button>
   </form>
+  <p class="note" id="report-updated" aria-live="polite">Auto-refresh every 60 s</p>
 
-  <div class="summary">
-    <div><span>Samples</span><b>{summary.count}</b></div>
-    <div><span>Measured min / avg / max</span><b>{_temp(summary.min_measured)} / {_temp(summary.avg_measured)} / {_temp(summary.max_measured)} °C</b></div>
-    <div><span>Target min / avg / max</span><b>{_temp(summary.min_target)} / {_temp(summary.avg_target)} / {_temp(summary.max_target)} °C</b></div>
-    <div><span>On time</span><b>{_format_summary_duration(summary.on_seconds)}</b></div>
-    <div><span>Off time</span><b>{_format_summary_duration(summary.off_seconds)}</b></div>
-    <div><span>Modes</span><b>{escape(mode_summary)}</b></div>
+  <div id="report-body">
+    <div class="summary">
+      <div><span>Samples</span><b>{summary.count}</b></div>
+      <div><span>Measured min / avg / max</span><b>{_temp(summary.min_measured)} / {_temp(summary.avg_measured)} / {_temp(summary.max_measured)} °C</b></div>
+      <div><span>Target min / avg / max</span><b>{_temp(summary.min_target)} / {_temp(summary.avg_target)} / {_temp(summary.max_target)} °C</b></div>
+      <div><span>On time</span><b>{_format_summary_duration(summary.on_seconds)}</b></div>
+      <div><span>Off time</span><b>{_format_summary_duration(summary.off_seconds)}</b></div>
+      <div><span>Modes</span><b>{escape(mode_summary)}</b></div>
+    </div>
+
+    <div class="chart">{chart}</div>
+    {table}
   </div>
-
-  <div class="chart">{chart}</div>
-  {table}
   <footer>Generated locally by intel_sensor_kit. Temperature history is stored on the home agent.</footer>
 </main>
+{REPORT_REFRESH_SCRIPT}
 </body>
 </html>
 """

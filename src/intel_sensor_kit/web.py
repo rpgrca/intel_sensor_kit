@@ -14,6 +14,7 @@ INDEX_HTML = """<!doctype html>
   header { display: flex; gap: 1rem; align-items: baseline; padding: 1rem 1.25rem; border-bottom: 1px solid #2a333d; }
   h1 { font-size: 1.2rem; margin: 0; }
   #status { color: #9fb0c0; font-size: .9rem; }
+  #auto-refresh-note { color: #93a4b4; font-size: .8rem; margin-left: auto; }
   main { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1rem; padding: 1rem; }
   .auth { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; padding: 1rem 1.25rem; border-bottom: 1px solid #2a333d; background: #161d24; }
   .auth label { font-size: .9rem; color: #b9c6d2; }
@@ -37,6 +38,7 @@ INDEX_HTML = """<!doctype html>
 <header>
   <h1>intel_sensor_kit</h1>
   <span id="status">loading…</span>
+  <span id="auto-refresh-note">auto-refresh 60 s</span>
 </header>
 
 <section class="auth">
@@ -207,9 +209,19 @@ function connectStream() {
   if (stream) stream.close();
   if (!token) return;
   stream = new EventSource('/events?token=' + encodeURIComponent(token));
-  stream.addEventListener('snapshot', () => load(false));
-  stream.addEventListener('update', () => load(false));
+  stream.addEventListener('snapshot', autoRefresh);
+  stream.addEventListener('update', autoRefresh);
   stream.onerror = () => setStatus('stream disconnected');
+}
+
+function autoRefresh() {
+  if (!token || document.hidden) return;
+  const active = document.activeElement;
+  if (active && active.closest &&
+      (active.closest('.kit') || active.closest('.auth'))) {
+    return;
+  }
+  load(false);
 }
 
 document.getElementById('save').addEventListener('click', () => {
@@ -222,7 +234,7 @@ document.getElementById('refresh').addEventListener('click', () => load());
 
 tokenEl.value = token;
 load();
-setInterval(() => { if (token) load(false); }, 60000);
+setInterval(autoRefresh, 60000);
 </script>
 </body>
 </html>

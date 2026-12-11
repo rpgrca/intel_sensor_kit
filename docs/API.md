@@ -204,6 +204,11 @@ with:
 - total on/off duration,
 - a sample table and date-range form.
 
+The report replaces its data every 60 seconds in place, so the chart and
+summary stay current without disturbing the date inputs. The main browser page
+also auto-refreshes every 60 seconds and from SSE updates, pausing while a
+control is focused.
+
 `from` and `to` accept Unix timestamps or ISO-8601 datetimes. The default range
 is the last 24 hours. The browser UI at `/` has a **Report** button; the report
 URL can also carry `?token=` for direct browser access.

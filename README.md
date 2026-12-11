@@ -212,6 +212,10 @@ report with:
 - total on/off time,
 - a sample table.
 
+The report refreshes its data every 60 seconds in place, without resetting the
+date form. The main browser page also auto-refreshes and uses SSE updates,
+pausing while you are editing a control.
+
 Open the browser UI at `/` and click **Report**, or go directly to:
 
 ```text

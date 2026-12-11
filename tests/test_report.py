@@ -77,6 +77,9 @@ class ReportTests(unittest.TestCase):
         self.assertIn("On time", html)
         self.assertIn("Off time", html)
         self.assertIn("02:00", html)  # 120 seconds on
+        self.assertIn('id="report-body"', html)
+        self.assertIn("refreshReport", html)
+        self.assertIn("setInterval", html)
 
     def test_report_shows_empty_state(self) -> None:
         empty = HistorySummary(

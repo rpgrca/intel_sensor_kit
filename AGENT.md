@@ -298,6 +298,9 @@ JAVA_HOME=/opt/android-studio/jbr ./gradlew testDebugUnitTest assembleDebug
   default scheme, and wrap `URI` syntax errors as `IllegalArgumentException`.
 - The browser UI stores the token in `localStorage`; the report URL can carry a
   query token for direct access.
+- The main browser page auto-refreshes every 60 s and from SSE updates, but
+  skips refreshes while a control or the token field is focused. The report
+  page replaces only `#report-body` every 60 s, preserving the date form.
 - Do not commit runtime data, local config, logs, or secrets.
 - Do not push commits; the user handles GitHub uploads.
 - Do not modify the archived `smart_kit_sdk` repository.
