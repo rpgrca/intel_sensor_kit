@@ -8,8 +8,10 @@ thin so the API can be unit-tested without sockets.
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
+import time
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
@@ -17,6 +19,7 @@ from . import protocol
 from .agent import Agent, KitState
 from .events import EventBus
 from .history import HistoryRecord, HistoryStore
+from .report import render_report
 
 MODE_NAMES: dict[str, int] = {
     "off": protocol.MODE_OFF,
@@ -55,11 +58,13 @@ class Api:
         *,
         token: str | None = None,
         event_bus: EventBus | None = None,
+        clock: Callable[[], float] = time.time,
     ) -> None:
         self.agent = agent
         self.history = history
         self.token = token
         self.event_bus = event_bus
+        self._clock = clock
 
     def handle(
         self,
@@ -123,6 +128,9 @@ class Api:
                     {"ir": _ir_dict(state.ir_status) if state.ir_status else None},
                 )
 
+            if method == "GET" and len(segments) == 3 and segments[2] == "report":
+                return self._report(name, parsed)
+
             if method == "POST" and len(segments) == 3:
                 action = segments[2]
                 if action == "on":
@@ -137,6 +145,41 @@ class Api:
                     return self._fan(name, payload)
 
         return _error(404, "not found")
+
+    def _report(self, name: str, parsed: Any) -> ApiResponse:
+        query = parse_qs(parsed.query)
+        now = self._clock()
+        try:
+            from_ts = (
+                _parse_timestamp(query["from"][0])
+                if "from" in query
+                else now - 86400
+            )
+            to_ts = (
+                _parse_timestamp(query["to"][0])
+                if "to" in query
+                else now
+            )
+        except ValueError as err:
+            return _error(400, str(err))
+        if to_ts <= from_ts:
+            return _error(400, "invalid time range")
+
+        rows = self.history.range(name, from_ts, to_ts)
+        summary = self.history.summary(name, from_ts, to_ts)
+        html = render_report(
+            name,
+            rows,
+            summary,
+            from_ts,
+            to_ts,
+            token=self.token,
+        )
+        return ApiResponse(
+            status=200,
+            body=html.encode("utf-8"),
+            content_type="text/html; charset=utf-8",
+        )
 
     def _mode(self, name: str, payload: dict[str, Any] | None) -> ApiResponse:
         if not payload or "mode" not in payload:
@@ -270,6 +313,16 @@ def _history_dict(row: HistoryRecord) -> dict[str, Any]:
         "timer_on_minutes": row.timer_on_minutes,
         "timer_off_minutes": row.timer_off_minutes,
     }
+
+
+def _parse_timestamp(value: str) -> float:
+    try:
+        return float(value)
+    except ValueError:
+        try:
+            return datetime.fromisoformat(value).timestamp()
+        except ValueError as err:
+            raise ValueError("invalid timestamp") from err
 
 
 def _parse_mode(value: object) -> int:

@@ -8,7 +8,7 @@ import unittest
 from intel_sensor_kit import protocol
 from intel_sensor_kit.agent import KitConfig, KitState
 from intel_sensor_kit.api import Api, ApiResponse
-from intel_sensor_kit.history import HistoryRecord
+from intel_sensor_kit.history import HistoryRecord, HistorySummary
 
 HOST = "192.168.1.50"
 MAC = bytes.fromhex("accf2377fbfe")
@@ -34,6 +34,20 @@ HISTORY_ROW = HistoryRecord(
     target_temperature=24.0,
     timer_on_minutes=0,
     timer_off_minutes=0,
+)
+SUMMARY = HistorySummary(
+    start=0.0,
+    end=200.0,
+    count=1,
+    min_measured=24.3,
+    max_measured=24.3,
+    avg_measured=24.3,
+    min_target=24.0,
+    max_target=24.0,
+    avg_target=24.0,
+    on_seconds=1.0,
+    off_seconds=0.0,
+    mode_counts={protocol.MODE_COOL: 1},
 )
 
 
@@ -86,10 +100,22 @@ class StubHistory:
     def __init__(self, rows: list[HistoryRecord] | None = None) -> None:
         self.rows = rows if rows is not None else [HISTORY_ROW]
         self.calls: list[tuple[str | None, int]] = []
+        self.range_calls: list[tuple[str, float, float]] = []
+        self.summary_calls: list[tuple[str, float, float]] = []
 
     def recent(self, kit: str | None = None, limit: int = 100) -> list[HistoryRecord]:
         self.calls.append((kit, limit))
         return self.rows[:limit]
+
+    def range(self, kit: str, from_ts: float, to_ts: float) -> list[HistoryRecord]:
+        self.range_calls.append((kit, from_ts, to_ts))
+        return [
+            row for row in self.rows if from_ts <= row.timestamp <= to_ts
+        ]
+
+    def summary(self, kit: str, from_ts: float, to_ts: float) -> HistorySummary:
+        self.summary_calls.append((kit, from_ts, to_ts))
+        return SUMMARY
 
 
 class ApiTests(unittest.TestCase):
@@ -309,6 +335,75 @@ class ApiTests(unittest.TestCase):
 
         response, _ = self.call(api, "GET", "/kits/office/history?limit=bad")
         self.assertEqual(response.status, 400)
+
+    def test_report_endpoint(self) -> None:
+        api, _, history = self.make_api()
+
+        response = api.handle(
+            "GET",
+            "/kits/office/report?from=0&to=200",
+            {"Authorization": f"Bearer {TOKEN}"},
+            b"",
+        )
+
+        self.assertEqual(response.status, 200)
+        self.assertEqual(response.content_type, "text/html; charset=utf-8")
+        html = response.body.decode("utf-8")
+        self.assertIn("<svg", html)
+        self.assertIn("office", html)
+        self.assertEqual(history.range_calls[-1], ("office", 0.0, 200.0))
+        self.assertEqual(history.summary_calls[-1], ("office", 0.0, 200.0))
+
+    def test_report_default_range(self) -> None:
+        history = StubHistory()
+        api = Api(StubAgent(), history, token=TOKEN, clock=lambda: 1000.0)
+
+        response = api.handle(
+            "GET",
+            "/kits/office/report",
+            {"Authorization": f"Bearer {TOKEN}"},
+            b"",
+        )
+
+        self.assertEqual(response.status, 200)
+        self.assertEqual(history.range_calls[-1], ("office", 1000.0 - 86400, 1000.0))
+        self.assertEqual(history.summary_calls[-1], ("office", 1000.0 - 86400, 1000.0))
+
+    def test_report_invalid_range(self) -> None:
+        api, _, _ = self.make_api()
+        headers = {"Authorization": f"Bearer {TOKEN}"}
+
+        for path in (
+            "/kits/office/report?from=bad",
+            "/kits/office/report?from=200&to=100",
+        ):
+            with self.subTest(path=path):
+                response = api.handle("GET", path, headers, b"")
+                self.assertEqual(response.status, 400)
+
+    def test_report_query_token(self) -> None:
+        api, _, _ = self.make_api()
+
+        response = api.handle(
+            "GET",
+            "/kits/office/report?token=secret&from=0&to=200",
+            {},
+            b"",
+        )
+
+        self.assertEqual(response.status, 200)
+
+    def test_report_unknown_kit(self) -> None:
+        api, _, _ = self.make_api()
+
+        response = api.handle(
+            "GET",
+            "/kits/missing/report?from=0&to=200",
+            {"Authorization": f"Bearer {TOKEN}"},
+            b"",
+        )
+
+        self.assertEqual(response.status, 404)
 
     def test_ir_endpoint(self) -> None:
         api, _, _ = self.make_api()

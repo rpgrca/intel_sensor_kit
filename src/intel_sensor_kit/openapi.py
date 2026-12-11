@@ -299,6 +299,38 @@ PATHS: dict[str, Any] = {
             },
         }
     },
+    "/kits/{name}/report": {
+        "get": {
+            "summary": "Self-contained HTML history report",
+            "parameters": [
+                NAME_PARAMETER,
+                {
+                    "name": "from",
+                    "in": "query",
+                    "required": False,
+                    "schema": {"type": "string"},
+                    "description": "Unix timestamp or ISO-8601 datetime",
+                },
+                {
+                    "name": "to",
+                    "in": "query",
+                    "required": False,
+                    "schema": {"type": "string"},
+                    "description": "Unix timestamp or ISO-8601 datetime",
+                },
+            ],
+            "responses": {
+                "200": {
+                    "description": "HTML report",
+                    "content": {
+                        "text/html": {"schema": {"type": "string"}}
+                    },
+                },
+                "400": ERROR_RESPONSE,
+                "404": ERROR_RESPONSE,
+            },
+        }
+    },
     "/kits/{name}/ir": {
         "get": {
             "summary": "Last IR-unit status",

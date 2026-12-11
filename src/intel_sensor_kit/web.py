@@ -126,6 +126,7 @@ function kitCard(kit) {
       <input class="temp" type="number" min="16" max="30" step="0.5" value="${esc(target)}">
       <select class="fan">${fans.map((f) => `<option${f === fan ? ' selected' : ''}>${f}</option>`).join('')}</select>
       <button data-action="apply">Apply</button>
+      <button data-action="report">Report</button>
     </div>
   </article>`;
 }
@@ -165,6 +166,17 @@ kitsEl.addEventListener('click', (event) => {
 
   if (action === 'on' || action === 'off') {
     command(name, action);
+    return;
+  }
+  if (action === 'report') {
+    if (!token) {
+      setStatus('save a token first');
+      return;
+    }
+    window.open(
+      '/kits/' + encodeURIComponent(name) + '/report?token=' + encodeURIComponent(token),
+      '_blank'
+    );
     return;
   }
   if (action === 'apply') {

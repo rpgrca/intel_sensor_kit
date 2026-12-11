@@ -26,6 +26,7 @@ class OpenApiTests(unittest.TestCase):
             "/kits/{name}/fan",
             "/kits/{name}/history",
             "/kits/{name}/ir",
+            "/kits/{name}/report",
             "/events",
         ):
             with self.subTest(path=path):
