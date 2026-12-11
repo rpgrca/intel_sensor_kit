@@ -26,6 +26,8 @@ INDEX_HTML = """<!doctype html>
   .online { background: #173f2a; color: #7ee2a8; }
   .offline { background: #4a2020; color: #ffb4b4; }
   .meta, .ir { color: #93a4b4; font-size: .8rem; margin: .2rem 0; }
+  .ir.warn { color: #ffb4b4; }
+  .ir.low { color: #f0c674; }
   .state { margin: .65rem 0; font-size: .9rem; }
   .controls { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .75rem; }
   .controls input.temp { width: 5.5rem; }
@@ -65,6 +67,20 @@ function esc(value) {
 
 function num(value) {
   return value === null || value === undefined ? '—' : Number(value).toFixed(1);
+}
+
+function irHtml(ir) {
+  if (!ir) return '<div class="ir">IR: not available</div>';
+  const age = ir.age_seconds === null || ir.age_seconds === undefined
+    ? ''
+    : ` · updated ${Math.round(ir.age_seconds)}s ago`;
+  if (ir.present === false) {
+    return `<div class="ir warn">IR unit: offline or battery missing${age}</div>`;
+  }
+  if (ir.low_battery) {
+    return `<div class="ir low">IR unit: battery low (${esc(ir.battery)} mV)${age}</div>`;
+  }
+  return `<div class="ir">IR: rssi ${esc(ir.rssi)} · battery ${esc(ir.battery)} mV${age}</div>`;
 }
 
 function authHeaders(extra) {
@@ -118,7 +134,7 @@ function kitCard(kit) {
       mode <b>${esc(mode)}</b> · fan <b>${esc(fan)}</b><br>
       measured <b>${num(status.measured_temperature)}</b> °C · target <b>${num(status.target_temperature)}</b> °C
     </div>
-    <div class="ir">IR: ${ir ? `rssi ${esc(ir.rssi)} · battery ${esc(ir.battery)}` : 'not available'}</div>
+    <div class="ir">${irHtml(ir)}</div>
     <div class="controls">
       <button data-action="on">On</button>
       <button data-action="off">Off</button>
@@ -206,6 +222,7 @@ document.getElementById('refresh').addEventListener('click', () => load());
 
 tokenEl.value = token;
 load();
+setInterval(() => { if (token) load(false); }, 60000);
 </script>
 </body>
 </html>

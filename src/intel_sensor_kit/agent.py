@@ -26,7 +26,8 @@ class KitConfig:
     poll_interval: float = 5.0
     subscribe_interval: float = 120.0
     offline_after: float = 15.0
-    ir_interval: float = 300.0
+    ir_interval: float = 60.0
+    battery_low_mv: int = 3500
     sample_interval: float = 60.0
 
 
@@ -37,6 +38,7 @@ class KitState:
     config: KitConfig
     status: protocol.Status | None = None
     ir_status: protocol.IRStatus | None = None
+    ir_status_at: float | None = None
     model: str | None = None
     firmware: str | None = None
     online: bool = False
@@ -58,12 +60,14 @@ class Agent:
         *,
         transport: Transport | None = None,
         clock: Callable[[], float] = time.monotonic,
+        wall_clock: Callable[[], float] = time.time,
         port: int = 20910,
         sequence_source: Callable[[], int] | None = None,
         on_update: Callable[[KitState], None] | None = None,
     ) -> None:
         self.port = port
         self._clock = clock
+        self._wall_clock = wall_clock
         self._sequence_source = sequence_source
         self._sequence = 0
         self._on_update = on_update
@@ -194,6 +198,7 @@ class Agent:
         ir_status = protocol.parse_ir_status(data)
         if ir_status is not None:
             state.ir_status = ir_status
+            state.ir_status_at = self._wall_clock()
             changed = True
 
         if changed:

@@ -39,7 +39,8 @@ The protocol has been validated on real hardware for:
 - subscription and status reception,
 - polling,
 - status parsing (mode, fan, flags, ambient temperature, setpoint, timers),
-- IR unit status (RSSI, battery, IR MAC),
+- IR unit status (RSSI, battery, IR MAC) with presence, low-battery, and
+  last-update age,
 - setpoint and power control,
 - learning-mode beep test for positioning the IR unit,
 - codec learning and storage,

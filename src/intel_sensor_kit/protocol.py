@@ -111,6 +111,11 @@ class IRStatus:
     battery: int
     ir_mac: str | None
 
+    @property
+    def present(self) -> bool:
+        """Whether the base reports a powered IR unit with a usable link."""
+        return self.battery > 0 and 1 <= self.rssi <= 100
+
 
 def _byte(value: int, field: str) -> int:
     if not 0 <= value <= 0xFF:

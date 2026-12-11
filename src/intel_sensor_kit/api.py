@@ -107,7 +107,7 @@ class Api:
                 return _error(404, "kit not found")
 
             if method == "GET" and len(segments) == 2:
-                return _json(200, _state_dict(state))
+                return _json(200, _state_dict(state, self._clock()))
 
             if method == "GET" and len(segments) == 3 and segments[2] == "history":
                 query = parse_qs(parsed.query)
@@ -125,7 +125,7 @@ class Api:
             if method == "GET" and len(segments) == 3 and segments[2] == "ir":
                 return _json(
                     200,
-                    {"ir": _ir_dict(state.ir_status) if state.ir_status else None},
+                    {"ir": _ir_dict_for_state(state, self._clock())},
                 )
 
             if method == "GET" and len(segments) == 3 and segments[2] == "report":
@@ -218,13 +218,14 @@ class Api:
 
     def snapshot(self) -> dict[str, Any]:
         """Return all kit states."""
+        now = self._clock()
         return {
-            "kits": [_state_dict(state) for state in self.agent.states.values()]
+            "kits": [_state_dict(state, now) for state in self.agent.states.values()]
         }
 
     def state_dict(self, name: str) -> dict[str, Any]:
         """Return one kit state. Raises KeyError for an unknown kit."""
-        return _state_dict(self.agent.states[name])
+        return _state_dict(self.agent.states[name], self._clock())
 
     def authorized(
         self,
@@ -257,7 +258,7 @@ def _command(result: bool) -> ApiResponse:
     return _json(200, {"ok": True})
 
 
-def _state_dict(state: KitState) -> dict[str, Any]:
+def _state_dict(state: KitState, now: float) -> dict[str, Any]:
     return {
         "name": state.config.name,
         "host": state.config.host,
@@ -271,7 +272,7 @@ def _state_dict(state: KitState) -> dict[str, Any]:
         "failures": state.failures,
         "last_error": state.last_error,
         "status": _status_dict(state.status) if state.status else None,
-        "ir": _ir_dict(state.ir_status) if state.ir_status else None,
+        "ir": _ir_dict_for_state(state, now),
     }
 
 
@@ -290,11 +291,36 @@ def _status_dict(status: protocol.Status) -> dict[str, Any]:
     }
 
 
-def _ir_dict(status: protocol.IRStatus) -> dict[str, Any]:
+def _ir_dict_for_state(state: KitState, now: float) -> dict[str, Any] | None:
+    return _ir_dict(
+        state.ir_status,
+        low_mv=state.config.battery_low_mv,
+        now=now,
+        updated_at=state.ir_status_at,
+    )
+
+
+def _ir_dict(
+    status: protocol.IRStatus | None,
+    *,
+    low_mv: int = 3500,
+    now: float = 0.0,
+    updated_at: float | None = None,
+) -> dict[str, Any] | None:
+    if status is None:
+        return None
+    present = status.present
     return {
         "rssi": status.rssi,
         "battery": status.battery,
         "ir_mac": status.ir_mac,
+        "present": present,
+        "low_battery": present and status.battery < low_mv,
+        "age_seconds": (
+            None
+            if updated_at is None
+            else round(max(0.0, now - updated_at), 3)
+        ),
     }
 
 

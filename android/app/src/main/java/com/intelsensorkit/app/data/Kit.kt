@@ -21,6 +21,9 @@ data class IrStatus(
     val rssi: Int,
     val battery: Int,
     val irMac: String,
+    val present: Boolean,
+    val lowBattery: Boolean,
+    val ageSeconds: Double?,
 )
 
 /** One kit as returned by `GET /kits`. */
@@ -105,6 +108,17 @@ object KitJson {
         rssi = obj.optInt("rssi", 0),
         battery = obj.optInt("battery", 0),
         irMac = obj.optString("ir_mac", ""),
+        present = if (obj.has("present")) {
+            obj.optBoolean("present")
+        } else {
+            obj.optInt("battery", 0) > 0
+        },
+        lowBattery = obj.optBoolean("low_battery", false),
+        ageSeconds = if (obj.isNull("age_seconds")) {
+            null
+        } else {
+            obj.optDouble("age_seconds")
+        },
     )
 
     private fun parseHistoryEntry(obj: JSONObject): HistoryEntry = HistoryEntry(

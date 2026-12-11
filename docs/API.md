@@ -129,7 +129,10 @@ curl -N "$BASE/events?token=$TOKEN"
   "ir": {
     "rssi": 71,
     "battery": 3723,
-    "ir_mac": "fe:46:10:3e:8b:aa"
+    "ir_mac": "fe:46:10:3e:8b:aa",
+    "present": true,
+    "low_battery": false,
+    "age_seconds": 12.5
   }
 }
 ```
@@ -171,8 +174,20 @@ publishes updates from its tick loop, so the maximum latency is roughly
 
 On startup the daemon enumerates each kit to populate `model` and `firmware`,
 and asks each kit for its IR-unit status. IR status is refreshed every
-`ir_interval` seconds per kit (default `300`). The latest values are included in
-the state response and in `/kits/{name}/ir`.
+`ir_interval` seconds per kit (default `60`); while the IR unit is missing the
+daemon retries every 15 seconds.
+
+The state response and `/kits/{name}/ir` include:
+
+- `rssi` — BLE link quality; the reference app expects 1–84,
+- `battery` — IR-unit pack voltage in millivolts (0 means missing/unpowered),
+- `ir_mac` — IR unit MAC,
+- `present` — false when `battery == 0` or RSSI is outside 1–100,
+- `low_battery` — true when present and below `battery_low_mv` (default 3500),
+- `age_seconds` — seconds since the last IR status response.
+
+IR changes also publish SSE `update` events, so an open browser page refreshes
+when the IR unit disappears or returns.
 
 ## History and reports
 

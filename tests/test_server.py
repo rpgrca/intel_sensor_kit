@@ -114,6 +114,7 @@ class ServerTests(unittest.TestCase):
         self.assertIn(b"localStorage", body)
         self.assertIn(b"API token", body)
         self.assertIn(b'data-action="report"', body)
+        self.assertIn(b"battery missing", body)
 
     def test_openapi_json(self) -> None:
         status, body = self.request("GET", "/openapi.json")

@@ -95,6 +95,48 @@ class KitJsonTest {
     }
 
     @Test
+    fun parsesIrPresenceAndLowBattery() {
+        val kit = KitJson.parseKit(
+            """
+            {"name":"office","online":true,"ir":{
+              "rssi":129,
+              "battery":0,
+              "ir_mac":"fe:46:10:3e:8b:aa",
+              "present":false,
+              "low_battery":false,
+              "age_seconds":12.5
+            }}
+            """.trimIndent(),
+        )
+
+        val ir = kit.ir!!
+        assertFalse(ir.present)
+        assertFalse(ir.lowBattery)
+        assertEquals(12.5, ir.ageSeconds!!, 0.001)
+    }
+
+    @Test
+    fun parsesIrLowBattery() {
+        val kit = KitJson.parseKit(
+            """
+            {"name":"office","online":true,"ir":{
+              "rssi":60,
+              "battery":3400,
+              "ir_mac":"fe:46:10:3e:8b:aa",
+              "present":true,
+              "low_battery":true,
+              "age_seconds":null
+            }}
+            """.trimIndent(),
+        )
+
+        val ir = kit.ir!!
+        assertTrue(ir.present)
+        assertTrue(ir.lowBattery)
+        assertNull(ir.ageSeconds)
+    }
+
+    @Test
     fun parsesHistoryRows() {
         val rows = KitJson.parseHistory(
             """

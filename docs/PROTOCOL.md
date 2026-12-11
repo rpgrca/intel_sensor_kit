@@ -192,7 +192,7 @@ Observed HPA-4911 behavior with a 3-cell IR-unit pack:
 - The red/green LED is local to the hardware and is not exposed by the
   protocol. Software can only infer the condition from the IR status response.
 - Recovery is immediate at the kit; how quickly the daemon notices depends on
-  its `ir_interval` (currently 300 s by default).
+  its `ir_interval` (default 60 s; 15 s while the IR unit is missing).
 
 ## Learning mode and the beep test
 

@@ -314,6 +314,13 @@ class IRStatusTests(unittest.TestCase):
         self.assertEqual(status.rssi, 71)
         self.assertEqual(status.battery, 3723)
         self.assertEqual(status.ir_mac, "fe:46:10:3e:8b:aa")
+        self.assertTrue(status.present)
+
+    def test_ir_present_detects_missing_unit(self) -> None:
+        self.assertFalse(protocol.IRStatus(71, 0, "fe:46:10:3e:8b:aa").present)
+        self.assertFalse(protocol.IRStatus(129, 0, "fe:46:10:3e:8b:aa").present)
+        self.assertFalse(protocol.IRStatus(0, 3723, "fe:46:10:3e:8b:aa").present)
+        self.assertTrue(protocol.IRStatus(1, 3723, "fe:46:10:3e:8b:aa").present)
 
     def test_parse_ir_status_rejects_wrong_subcommand(self) -> None:
         payload = bytes([90, 71, 0x8B, 0x0E]) + bytes(26) + bytes(6)

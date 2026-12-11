@@ -54,6 +54,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.intelsensorkit.app.data.AppSettings
 import com.intelsensorkit.app.data.Kit
 import java.util.Locale
+import kotlin.math.roundToInt
 
 private val MODES = listOf("off", "cool", "heat", "dry", "fan", "auto")
 private val FANS = listOf("low", "medium", "high", "auto")
@@ -389,10 +390,22 @@ private fun KitCard(
             }
 
             kit.ir?.let { ir ->
+                val age = ir.ageSeconds
+                    ?.let { " · updated ${it.roundToInt()}s ago" }
+                    ?: ""
+                val text = when {
+                    !ir.present -> "IR unit: offline or battery missing$age"
+                    ir.lowBattery -> "IR unit: battery low (${ir.battery} mV)$age"
+                    else -> "IR unit: RSSI ${ir.rssi} · battery ${ir.battery} mV$age"
+                }
                 Text(
-                    "IR unit: RSSI ${ir.rssi} · battery ${ir.battery} mV",
+                    text,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = when {
+                        !ir.present -> MaterialTheme.colorScheme.error
+                        ir.lowBattery -> MaterialTheme.colorScheme.secondary
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    },
                 )
             }
         }

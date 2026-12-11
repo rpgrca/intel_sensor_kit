@@ -50,6 +50,11 @@ class OpenApiTests(unittest.TestCase):
             with self.subTest(schema=schema):
                 self.assertIn(schema, components["schemas"])
 
+        ir_properties = components["schemas"]["IRStatus"]["properties"]
+        for field in ("present", "low_battery", "age_seconds"):
+            with self.subTest(field=field):
+                self.assertIn(field, ir_properties)
+
     def test_json_is_serializable(self) -> None:
         parsed = json.loads(OPENAPI_JSON)
         self.assertEqual(parsed["openapi"], OPENAPI_SPEC["openapi"])

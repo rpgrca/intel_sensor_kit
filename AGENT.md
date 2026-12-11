@@ -18,8 +18,8 @@ BGH/Solidmation Smart Control Kit (HPA-4911) ecosystem:
 
 At the end of this session:
 
-- Python test suite: **256 passed, 35 subtests, 96% coverage**, `ruff` clean.
-- Android JVM tests: **19 passed**; debug APK built and installed on the phone.
+- Python test suite: **261 passed, 38 subtests, 96% coverage**, `ruff` clean.
+- Android JVM tests: **21 passed**; debug APK built and installed on the phone.
 - Daemon runs as a systemd user service with lingering enabled.
 - SQLite history lives outside the repository.
 - Android app is live over the home LAN and the report page works on the phone.
@@ -63,6 +63,8 @@ At the end of this session:
 | Emulator AVD | `bgh_restore` (API 33, x86_64) |
 | Physical phone | moto g15, Android 15 (API 35), arm64 |
 | Phone app server | `http://192.168.100.7:8787` (configured in app settings) |
+| IR poll interval | 60 s healthy; 15 s while the IR unit is missing |
+| Low-battery threshold | 3500 mV (`battery_low_mv`, 3-cell NiMH pack) |
 
 Network facts from the session:
 
@@ -94,11 +96,11 @@ Battery-removal test on the downstairs office kit (`.10`):
 - The red/green LED is local to the hardware and not exposed by the protocol.
 
 Implication: `battery=0` / RSSI outside 1–84 means “IR unit offline or battery
-missing.” The current API/UI show it as a raw `0 mV` reading, and the current
-`online` flag describes the base only. A future change should add an
-`ir_present`/`ir_online` flag, faster IR polling, and a configurable low-battery
-threshold. The red-light voltage still needs to be observed to calibrate the
-threshold.
+missing.” The API now exposes `present`, `low_battery`, and `age_seconds`; the
+browser and Android app warn instead of showing a raw `0 mV`. IR polling is
+60 s normally and 15 s while missing, and IR changes publish SSE updates.
+`battery_low_mv` defaults to 3500 (1.17 V/cell for the 3-cell NiMH pack); tune
+it if the red light appears at a different voltage.
 
 ## Runtime layout
 
@@ -267,7 +269,7 @@ cd ~/src/intel_sensor_kit
 .venv/bin/python -m ruff check src tests
 ```
 
-- 256 tests, 35 subtests, 96% coverage at session end.
+- 261 tests, 38 subtests, 96% coverage at session end.
 - Unit tests use a fake transport; they never touch real hardware.
 - CI runs Ruff + Pytest on Python 3.10–3.13, enforces 90% coverage, and
   uploads `coverage.xml`.
@@ -279,7 +281,7 @@ cd android
 JAVA_HOME=/opt/android-studio/jbr ./gradlew testDebugUnitTest assembleDebug
 ```
 
-- 19 JVM tests: 9 `ApiClient` (MockWebServer), 4 JSON parsing, 6 `ServerUrl`.
+- 21 JVM tests: 9 `ApiClient` (MockWebServer), 6 JSON parsing, 6 `ServerUrl`.
 
 ## Decisions and gotchas
 

@@ -56,12 +56,14 @@ def make_state(
     *,
     status: protocol.Status | None = STATUS,
     ir_status: protocol.IRStatus | None = IR_STATUS,
+    ir_status_at: float | None = 90.0,
     online: bool = True,
 ) -> KitState:
     return KitState(
         config=KitConfig(name=name, host=HOST, mac=MAC),
         status=status,
         ir_status=ir_status,
+        ir_status_at=ir_status_at,
         model="HPA-4911",
         firmware="1.0.0.17",
         online=online,
@@ -187,6 +189,7 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(kit["model"], "HPA-4911")
         self.assertEqual(kit["status"]["mode"], "cool")
         self.assertEqual(kit["ir"]["rssi"], 71)
+        self.assertTrue(kit["ir"]["present"])
 
         response, data = self.call(api, "GET", "/kits/office")
         self.assertEqual(response.status, 200)
@@ -413,6 +416,52 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(response.status, 200)
         self.assertEqual(data["ir"]["rssi"], 71)
         self.assertEqual(data["ir"]["battery"], 3723)
+        self.assertTrue(data["ir"]["present"])
+        self.assertFalse(data["ir"]["low_battery"])
+
+    def test_ir_status_reports_missing_unit(self) -> None:
+        missing = make_state(
+            ir_status=protocol.IRStatus(
+                rssi=129,
+                battery=0,
+                ir_mac="fe:46:10:3e:8b:aa",
+            ),
+            ir_status_at=95.0,
+        )
+        api = Api(
+            StubAgent({"office": missing}),
+            StubHistory(),
+            token=TOKEN,
+            clock=lambda: 100.0,
+        )
+
+        ir = api.snapshot()["kits"][0]["ir"]
+
+        self.assertFalse(ir["present"])
+        self.assertFalse(ir["low_battery"])
+        self.assertAlmostEqual(ir["age_seconds"], 5.0)
+
+    def test_ir_status_reports_low_battery(self) -> None:
+        low = make_state(
+            ir_status=protocol.IRStatus(
+                rssi=60,
+                battery=3400,
+                ir_mac="fe:46:10:3e:8b:aa",
+            ),
+            ir_status_at=95.0,
+        )
+        api = Api(
+            StubAgent({"office": low}),
+            StubHistory(),
+            token=TOKEN,
+            clock=lambda: 100.0,
+        )
+
+        ir = api.snapshot()["kits"][0]["ir"]
+
+        self.assertTrue(ir["present"])
+        self.assertTrue(ir["low_battery"])
+        self.assertAlmostEqual(ir["age_seconds"], 5.0)
 
     def test_query_token_auth(self) -> None:
         api, _, _ = self.make_api()

@@ -60,6 +60,9 @@ SCHEMAS: dict[str, Any] = {
             "rssi": {"type": "integer"},
             "battery": {"type": "integer"},
             "ir_mac": {"type": "string", "nullable": True},
+            "present": {"type": "boolean"},
+            "low_battery": {"type": "boolean"},
+            "age_seconds": {"type": "number", "nullable": True},
         },
     },
     "KitState": {

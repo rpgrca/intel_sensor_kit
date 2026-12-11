@@ -74,7 +74,8 @@ def load_config(path: str | Path) -> DaemonConfig:
                 poll_interval=float(raw_kit.get("poll_interval", 5.0)),
                 subscribe_interval=float(raw_kit.get("subscribe_interval", 120.0)),
                 offline_after=float(raw_kit.get("offline_after", 15.0)),
-                ir_interval=float(raw_kit.get("ir_interval", 300.0)),
+                ir_interval=float(raw_kit.get("ir_interval", 60.0)),
+                battery_low_mv=int(raw_kit.get("battery_low_mv", 3500)),
                 sample_interval=float(raw_kit.get("sample_interval", 60.0)),
             )
         )
@@ -123,6 +124,7 @@ class Daemon:
         self._sleep = sleep
         self.event_bus = event_bus
         self._last_signature: dict[str, tuple[object, ...]] = {}
+        self._last_ir_signature: dict[str, tuple[object, ...]] = {}
         self._enumerated = False
 
     def tick_once(self, now: float | None = None) -> None:
@@ -135,9 +137,12 @@ class Daemon:
             self._enumerated = True
 
         for name, state in self.agent.states.items():
+            interval = state.config.ir_interval
+            if state.ir_status is not None and not state.ir_status.present:
+                interval = min(interval, 15.0)
             if (
                 state.last_ir_query is None
-                or timestamp - state.last_ir_query >= state.config.ir_interval
+                or timestamp - state.last_ir_query >= interval
             ):
                 self.agent.query_ir(name)
                 state.last_ir_query = timestamp
@@ -186,6 +191,23 @@ class Daemon:
                             "timestamp": wall_timestamp,
                         }
                     )
+
+        for name, state in self.agent.states.items():
+            ir = state.ir_status
+            if ir is None:
+                continue
+            signature = (ir.rssi, ir.battery, ir.ir_mac)
+            if self._last_ir_signature.get(name) == signature:
+                continue
+            self._last_ir_signature[name] = signature
+            if self.event_bus is not None:
+                self.event_bus.publish(
+                    {
+                        "type": "update",
+                        "kit": name,
+                        "timestamp": wall_timestamp,
+                    }
+                )
 
     def run(
         self,

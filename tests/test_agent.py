@@ -175,7 +175,12 @@ class AgentPacketTests(unittest.TestCase):
         self.assertTrue(state.online)
 
     def test_ir_status_updates_state(self) -> None:
-        agent = Agent([config()], transport=FakeTransport(), clock=Clock(0.0))
+        agent = Agent(
+            [config()],
+            transport=FakeTransport(),
+            clock=Clock(0.0),
+            wall_clock=Clock(123.0),
+        )
 
         agent.handle_packet(ir_status_packet(), (HOST, 20910), now=1.0)
 
@@ -184,6 +189,7 @@ class AgentPacketTests(unittest.TestCase):
         assert state.ir_status is not None
         self.assertEqual(state.ir_status.rssi, 71)
         self.assertEqual(state.ir_status.battery, 3723)
+        self.assertEqual(state.ir_status_at, 123.0)
 
     def test_offline_after_timeout(self) -> None:
         clock = Clock(0.0)

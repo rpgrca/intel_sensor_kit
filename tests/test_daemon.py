@@ -110,7 +110,8 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(config.kits[0].poll_interval, 5.0)
         self.assertEqual(config.kits[0].subscribe_interval, 120.0)
         self.assertEqual(config.kits[0].offline_after, 15.0)
-        self.assertEqual(config.kits[0].ir_interval, 300.0)
+        self.assertEqual(config.kits[0].ir_interval, 60.0)
+        self.assertEqual(config.kits[0].battery_low_mv, 3500)
         self.assertEqual(config.kits[0].sample_interval, 60.0)
 
     def test_load_config_requires_kits(self) -> None:
@@ -191,6 +192,8 @@ def state(
     status: protocol.Status | None = STATUS,
     online: bool = True,
     sample_interval: float = 60.0,
+    ir_interval: float = 60.0,
+    ir_status: protocol.IRStatus | None = None,
 ) -> KitState:
     return KitState(
         config=KitConfig(
@@ -198,8 +201,10 @@ def state(
             host="192.168.1.50",
             mac="ac:cf:23:77:fb:fe",
             sample_interval=sample_interval,
+            ir_interval=ir_interval,
         ),
         status=status,
+        ir_status=ir_status,
         online=online,
     )
 
@@ -242,13 +247,78 @@ class DaemonTests(unittest.TestCase):
         daemon.tick_once()
         self.assertEqual(agent.ir_queries, ["office"])
 
-        now["value"] = 309.9
+        now["value"] = 69.9
         daemon.tick_once()
         self.assertEqual(agent.ir_queries, ["office"])
 
-        now["value"] = 310.1
+        now["value"] = 70.1
         daemon.tick_once()
         self.assertEqual(agent.ir_queries, ["office", "office"])
+
+    def test_tick_queries_missing_ir_unit_faster(self) -> None:
+        now = {"value": 10.0}
+        agent = StubAgent()
+        agent.states["office"] = state(
+            "office",
+            status=None,
+            ir_status=protocol.IRStatus(
+                rssi=129,
+                battery=0,
+                ir_mac="fe:46:10:3e:8b:aa",
+            ),
+        )
+        history = StubHistory()
+        daemon = Daemon(
+            agent,
+            history,
+            clock=lambda: now["value"],
+            wall_clock=lambda: 1000.0,
+        )
+
+        daemon.tick_once()
+        self.assertEqual(agent.ir_queries, ["office"])
+
+        now["value"] = 24.9
+        daemon.tick_once()
+        self.assertEqual(agent.ir_queries, ["office"])
+
+        now["value"] = 25.1
+        daemon.tick_once()
+        self.assertEqual(agent.ir_queries, ["office", "office"])
+
+    def test_tick_publishes_ir_status_changes(self) -> None:
+        agent = StubAgent()
+        agent.states["office"] = state(
+            "office",
+            status=None,
+            ir_status=protocol.IRStatus(
+                rssi=71,
+                battery=3723,
+                ir_mac="fe:46:10:3e:8b:aa",
+            ),
+        )
+        history = StubHistory()
+        events = StubEventBus()
+        daemon = Daemon(
+            agent,
+            history,
+            clock=lambda: 10.0,
+            wall_clock=lambda: 1000.0,
+            event_bus=events,
+        )
+
+        daemon.tick_once()
+        self.assertEqual(len(events.events), 1)
+
+        agent.states["office"].ir_status = protocol.IRStatus(
+            rssi=129,
+            battery=0,
+            ir_mac="fe:46:10:3e:8b:aa",
+        )
+        daemon.tick_once()
+
+        self.assertEqual(len(events.events), 2)
+        self.assertEqual(events.events[-1]["kit"], "office")
 
     def test_tick_publishes_status_changes(self) -> None:
         agent = StubAgent()
