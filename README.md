@@ -286,6 +286,9 @@ Session handoff notes, runtime parameters, and restore steps are in
 - Do not expose UDP ports 20910/20911 to the internet.
 - Learning mode changes the IR configuration. Always exit it with
   `custom 90 [0]` when finished.
+- While learning mode is active, only press POWER twice with the original
+  remote as prompted. Do not use the remote for normal control until learning
+  mode is off; other presses can be captured as codec input or change the AC.
 - The codec must match the air conditioner. Relearn from the original remote
   when in doubt.
 - After charging the IR unit, a **short press** of its recessed button

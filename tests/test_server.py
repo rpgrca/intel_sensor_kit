@@ -117,6 +117,7 @@ class ServerTests(unittest.TestCase):
         self.assertIn(b'data-action="setup"', body)
         self.assertIn(b"IR unit setup", body)
         self.assertIn(b"learning mode", body.lower())
+        self.assertIn(b"Do not use the remote", body)
         self.assertIn(b"battery missing", body)
         self.assertIn(b"autoRefresh", body)
 

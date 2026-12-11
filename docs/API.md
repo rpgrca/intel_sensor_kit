@@ -225,6 +225,10 @@ The physical steps cannot be issued over UDP:
 4. Use the beep test to position the IR unit, then set the codec/sensor and
    calibrate/store. Leave learning mode when finished.
 
+**Do not use the remote for normal control while learning mode is active.** Only
+press POWER twice when prompted; other button presses can be captured as codec
+input or change the AC. Leave learning mode before normal use.
+
 A **long press** factory-resets the IR unit and requires re-binding and codec
 setup again.
 

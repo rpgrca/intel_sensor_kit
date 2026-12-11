@@ -29,6 +29,7 @@ INDEX_HTML = """<!doctype html>
   .meta, .ir { color: #93a4b4; font-size: .8rem; margin: .2rem 0; }
   .ir.warn { color: #ffb4b4; }
   .ir.low { color: #f0c674; }
+  .warning { color: #f0c674; }
   .state { margin: .65rem 0; font-size: .9rem; }
   .controls { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .75rem; }
   .controls input.temp { width: 5.5rem; }
@@ -92,6 +93,9 @@ INDEX_HTML = """<!doctype html>
         <li>Use the beep test and move the IR unit until the air conditioner beeps on each
           emission; that is the mounting position.</li>
       </ol>
+      <p class="warning"><b>Do not use the remote for normal control while learning mode is
+        active.</b> Only press POWER twice when prompted; other button presses can be captured
+        as codec input or change the AC. Leave learning mode before normal use.</p>
       <div class="setup-actions">
         <button type="button" data-setup="learn-on">Enter learning mode</button>
         <button type="button" data-setup="learn-off">Leave learning mode</button>

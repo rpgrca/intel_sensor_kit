@@ -318,7 +318,8 @@ JAVA_HOME=/opt/android-studio/jbr ./gradlew testDebugUnitTest assembleDebug
 - The browser **Setup** panel covers IR binding/resync guidance, learn mode,
   beep test, codec detection (`custom 95`), codec/sensor storage, and
   calibration. Base↔IR binding remains a physical button sequence and cannot
-  be issued over UDP.
+  be issued over UDP. While learning mode is active, don't use the remote for
+  normal control; only press POWER twice when prompted.
 - Do not commit runtime data, local config, logs, or secrets.
 - Do not push commits; the user handles GitHub uploads.
 - Do not modify the archived `smart_kit_sdk` repository.

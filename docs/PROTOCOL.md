@@ -212,6 +212,10 @@ The beep frame is only useful while learning mode is active. Always exit
 learning mode when finished; if a client crashes, send `custom 90 [0]` again or
 power-cycle the kit.
 
+While learning mode is active, **do not use the remote for normal control**.
+Only press POWER twice when prompted; other button presses can be captured as
+codec input or change the AC. Leave learning mode before normal use.
+
 Codec learning is the same flow:
 
 1. Enter learning mode.
