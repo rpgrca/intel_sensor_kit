@@ -43,6 +43,11 @@ already in use.
 - The unit assumes the repository is at `~/src/intel_sensor_kit` and the
   virtualenv is at `.venv`. Adjust `WorkingDirectory` and `ExecStart` if the
   checkout lives elsewhere.
+- `StateDirectory=intel_sensor_kit` creates
+  `~/.local/state/intel_sensor_kit/` and grants write access even with
+  `ProtectSystem=strict`. Point `db_path` in `config.local.json` at that
+  directory so SQLite history stays out of the repository:
+  `/home/<user>/.local/state/intel_sensor_kit/intel_sensor_kit.sqlite3`.
 - Keep `ProtectKernelModules=yes` out of this user unit. On some systemd user
   managers it makes the service fail with `status=218/CAPABILITIES`
   (`Failed to drop capabilities: Operation not permitted`). The provided unit

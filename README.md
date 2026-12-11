@@ -145,6 +145,14 @@ systemctl --user status intel-sensor-kit.service
 journalctl --user -u intel-sensor-kit.service -f
 ```
 
+The unit sets `StateDirectory=intel_sensor_kit`, so runtime state lives in
+`~/.local/state/intel_sensor_kit/` instead of the repository. Set `db_path` in
+`config.local.json` to the absolute database path, for example:
+
+```json
+"db_path": "/home/roberto/.local/state/intel_sensor_kit/intel_sensor_kit.sqlite3"
+```
+
 See [`deploy/systemd/README.md`](deploy/systemd/README.md) for restart and
 uninstall instructions.
 
