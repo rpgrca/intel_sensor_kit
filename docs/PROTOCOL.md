@@ -268,6 +268,11 @@ external metering plug if energy data is required.
 
 ## References
 
-- `firtman/bgh_smart` — MIT-licensed local implementation and community notes.
+- `rpgrca/smart_kit_sdk` — the author's original cloud-API exploration and the
+  starting point for this local-first rewrite.
+- `firtman/bgh_smart` — MIT-licensed local implementation and community notes;
+  cloned and studied for protocol details.
 - Official BGH Smart Control Android app (interoperability analysis only).
 - Community reports on codec numbers, beep procedure, and sensor selection.
+- Protocol analysis and this document were produced with the OpenCode coding
+  agent using DeepSeek V4.1 Flash 1017.

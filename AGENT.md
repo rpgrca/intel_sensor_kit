@@ -1,0 +1,323 @@
+# AGENT.md — session handoff and restore notes
+
+This file records the state of the `intel_sensor_kit` project at the end of the
+2026-12-10/11 work session. It is intended for a future coding agent or
+developer who needs to resume the work without re-discovering the environment,
+decisions, and device details. It is a working handoff, not end-user
+documentation.
+
+## Project status
+
+`intel_sensor_kit` is a local-first replacement for the discontinued
+BGH/Solidmation Smart Control Kit (HPA-4911) ecosystem:
+
+- Python protocol library, CLI, and always-on daemon.
+- Token-protected REST API, SSE live events, SQLite history, HTML/SVG reports.
+- Kotlin + Jetpack Compose Android app that controls kits and opens reports.
+- No Home Assistant and no vendor cloud dependency.
+
+At the end of this session:
+
+- Python test suite: **256 passed, 35 subtests, 96% coverage**, `ruff` clean.
+- Android JVM tests: **19 passed**; debug APK built and installed on the phone.
+- Daemon runs as a systemd user service with lingering enabled.
+- SQLite history lives outside the repository.
+- Android app is live over the home LAN and the report page works on the phone.
+
+## Repository and references
+
+| Purpose | Path | Remote |
+| --- | --- | --- |
+| Active project | `~/src/intel_sensor_kit` | `git@github.com:rpgrca/intel_sensor_kit.git` |
+| Original project (author, 2023) | `~/src/smart_kit_sdk` | `git@github.com:rpgrca/smart_kit_sdk.git` |
+| Cloned reference | `~/src/bgh_smart` | `git@github.com:firtman/bgh_smart.git` |
+
+- The original `smart_kit_sdk` repository is archived/untouched. Do not modify
+  it as part of this project.
+- `firtman/bgh_smart` was cloned and studied for local UDP protocol details.
+  It is MIT-licensed; see `THIRD_PARTY_NOTICES.md`.
+- The active repository is on branch `main`; the user uploads/pushes manually.
+  **Never push** from an agent session.
+
+## Session parameters
+
+| Parameter | Value |
+| --- | --- |
+| Session date | 2026-12-10/11, timezone `-03` |
+| Host user | `roberto` |
+| Host name | `desktop` |
+| OS / kernel | Ubuntu, Linux `7.0.0-48-generic` |
+| systemd | 259 (system + user manager) |
+| Python | 3.14.4 in `.venv`; project declares Python 3.10+ |
+| Active repo | `~/src/intel_sensor_kit` |
+| Package | `intel_sensor_kit` |
+| Daemon service | `intel-sensor-kit.service` (systemd **user** unit) |
+| Daemon URL | `http://<host-lan-ip>:8787` (current host `192.168.100.7`) |
+| API token | In `config.local.json`; never commit it |
+| SQLite path | `~/.local/state/intel_sensor_kit/intel_sensor_kit.sqlite3` |
+| Android SDK | `/home/roberto/android-sdk` |
+| Java for Gradle | `/opt/android-studio/jbr` (JDK 17) |
+| Gradle / AGP / Kotlin | 8.7 / 8.2.2 / 1.9.22 |
+| Android SDK levels | compileSdk/targetSdk 34, minSdk 26 |
+| Android app id | `com.intelsensorkit.app` |
+| Emulator AVD | `bgh_restore` (API 33, x86_64) |
+| Physical phone | moto g15, Android 15 (API 35), arm64 |
+| Phone app server | `http://192.168.100.7:8787` (configured in app settings) |
+
+Network facts from the session:
+
+- Host LAN address: `192.168.100.7/24`.
+- Phone Wi-Fi address: `192.168.100.2/24`.
+- UFW is active with `DEFAULT_INPUT_POLICY=DROP`; port 8787 was explicitly
+  allowed with `sudo ufw allow 8787/tcp`.
+- Kit room suffixes in the config: `.5` upstairs office, `.6` gaming room,
+  `.8` kitchen, `.9` bedroom, `.10` downstairs office. Full IPs/MACs and the
+  token are only in the gitignored `config.local.json`.
+- `.10` is configured with codec `50`, sensor `0`.
+- `.6` still needed physical relearn/beep/aim verification at session end.
+
+## Runtime layout
+
+### Home agent
+
+```bash
+cd ~/src/intel_sensor_kit
+.venv/bin/python -m intel_sensor_kit.daemon --config config.local.json
+```
+
+The systemd user unit runs exactly this command with
+`WorkingDirectory=%h/src/intel_sensor_kit` and reads
+`%h/src/intel_sensor_kit/config.local.json`.
+
+The daemon:
+
+- keeps kit subscriptions alive and polls as a fallback,
+- records status changes plus a periodic sample every `sample_interval`
+  seconds (default 60),
+- writes SQLite history,
+- exposes REST + SSE on `http.host`/`http.port`,
+- serves the browser UI, OpenAPI spec, and HTML reports.
+
+If the HTTP address is busy, it prints a clear error and exits with status
+`98`; the unit has `RestartPreventExitStatus=98` so it does not restart-loop.
+
+### systemd user service
+
+Unit source: `deploy/systemd/intel-sensor-kit.service`  
+Installed unit: `~/.config/systemd/user/intel-sensor-kit.service`  
+Lingering: enabled (`Linger=yes`), so it starts at boot without a login.
+
+The unit uses `%h/src/intel_sensor_kit` paths; adjust `WorkingDirectory` and
+`ExecStart` if the repository moves.
+
+```bash
+systemctl --user status intel-sensor-kit.service
+systemctl --user restart intel-sensor-kit.service
+journalctl --user -u intel-sensor-kit.service -f
+loginctl show-user "$USER" -p Linger
+```
+
+The unit sets `StateDirectory=intel_sensor_kit`, which creates
+`~/.local/state/intel_sensor_kit/` and permits writes under
+`ProtectSystem=strict`. `db_path` in `config.local.json` points there.
+
+`ProtectKernelModules=yes` must stay out of the user unit on this system: it
+causes `status=218/CAPABILITIES` (`Failed to drop capabilities: Operation not
+permitted`). The provided unit intentionally omits it.
+
+### Configuration
+
+`config.local.json` is gitignored and holds the real values:
+
+- `api_token`
+- `db_path` (currently `/home/roberto/.local/state/intel_sensor_kit/intel_sensor_kit.sqlite3`)
+- `http.host` (`0.0.0.0` for LAN/phone access) and `http.port` (`8787`)
+- `tick_interval`
+- kit names, hosts, MACs, and per-kit intervals
+
+`config.example.json` is the committed template. Do not commit
+`config.local.json`, SQLite files, logs, or secrets.
+
+### Network / firewall
+
+Phone access requires the daemon to bind `0.0.0.0` and the host firewall to
+allow the port. The session used:
+
+```bash
+sudo ufw allow 8787/tcp
+```
+
+For tighter security, restrict it to the LAN and change the API token:
+
+```bash
+sudo ufw delete allow 8787/tcp
+sudo ufw allow from 192.168.100.0/24 to any port 8787 proto tcp
+```
+
+## Protocol and device notes
+
+Full details are in `docs/PROTOCOL.md`; this is only the orientation summary.
+
+- Commands to a kit: UDP `<kit-ip>:20910`.
+- Status/debug broadcasts: UDP `255.255.255.255:20911`.
+- A client binds UDP 20911, subscribes to the kit, and sends commands to 20910.
+- Header carries MAC addresses; replies are unicast back to the source port.
+- Key commands: `253` status report, `97` set mode, `162` custom commands.
+- IR setup uses `custom 88 [codec, sensor]`; codec `50` is used for the
+  non-toggle AC setup, with sensor `0`.
+- Learning/beep and IR details are in `docs/PROTOCOL.md`.
+- The local UDP protocol has **no authentication**; keep it on a trusted LAN.
+  Do not expose UDP 20910/20911 to the internet.
+
+The vendor cloud REST API is dead; local UDP is the control path. The old phone
+database could not be recovered (no root, `adb backup` blocked for targetSdk
+33, Google restore is device-bound), so old cloud history is gone. Local
+history starts from this project's daemon.
+
+## API, reports, and browser UI
+
+With the daemon running:
+
+- UI: `http://<host>:8787/`
+- Health: `GET /health`
+- Kits: `GET /kits`, `GET /kits/{name}`
+- History: `GET /kits/{name}/history?limit=100`
+- Report: `GET /kits/{name}/report?from=&to=`
+- SSE: `GET /events`
+- OpenAPI: `GET /openapi.json`; Swagger UI: `GET /docs`
+
+Authentication is `Authorization: Bearer <token>` or `?token=<token>`.
+Prefer the header or the browser UI; query tokens appear in history/logs.
+
+Reports are self-contained HTML with an inline SVG (no CDN), measured/target
+lines, on/off bands, summary cards, a sample table, and a date-range form.
+`from`/`to` accept Unix timestamps or ISO-8601; the default is the last 24
+hours.
+
+## Android app
+
+Location: `android/`  
+Package: `com.intelsensorkit.app`  
+Debug APK: `android/app/build/outputs/apk/debug/app-debug.apk`
+
+```bash
+cd ~/src/intel_sensor_kit/android
+export JAVA_HOME=/opt/android-studio/jbr
+export ANDROID_SDK_ROOT=/home/roberto/android-sdk
+./gradlew testDebugUnitTest assembleDebug
+```
+
+The app:
+
+- reads daemon URL and token from its own settings (SharedPreferences),
+- fetches `/kits`, then streams `/events` and merges snapshot/update events,
+- shows measured/target temperatures, mode/fan chips, on/off controls,
+  target ±0.5 °C, IR diagnostics, and a Report button,
+- retries SSE after 5 seconds on failure,
+- opens the HTML report in the phone browser.
+
+Cleartext HTTP is enabled for local daemon access. Emulator uses
+`http://10.0.2.2:8787`; a physical phone uses the host LAN address. The phone
+was installed and verified over Wi-Fi with the daemon at
+`http://192.168.100.7:8787`.
+
+Useful ADB notes:
+
+- USB-only fallback when the firewall blocks the LAN:
+  `adb reverse tcp:8787 tcp:8787`, then use `http://127.0.0.1:8787`.
+- Remove forwarding with `adb reverse --remove-all` before calling a test
+  “Wi-Fi verified”.
+- Seeding app preferences on a debug build: `adb push` the XML to
+  `/data/local/tmp`, then
+  `adb shell run-as com.intelsensorkit.app cp ...` into
+  `/data/user/0/com.intelsensorkit.app/shared_prefs/`. Redirecting with
+  `run-as ... sh -c 'cat > ...'` fails with permission denied.
+
+## Tests and CI
+
+Python:
+
+```bash
+cd ~/src/intel_sensor_kit
+.venv/bin/python -m pytest
+.venv/bin/python -m ruff check src tests
+```
+
+- 256 tests, 35 subtests, 96% coverage at session end.
+- Unit tests use a fake transport; they never touch real hardware.
+- CI runs Ruff + Pytest on Python 3.10–3.13, enforces 90% coverage, and
+  uploads `coverage.xml`.
+
+Android:
+
+```bash
+cd android
+JAVA_HOME=/opt/android-studio/jbr ./gradlew testDebugUnitTest assembleDebug
+```
+
+- 19 JVM tests: 9 `ApiClient` (MockWebServer), 4 JSON parsing, 6 `ServerUrl`.
+
+## Decisions and gotchas
+
+- Local UDP is the control path; cloud REST is dead.
+- `sample_interval` default is 60 s; set `0` to disable periodic samples.
+- History records status changes plus periodic samples; samples do not publish
+  SSE events.
+- The report is generated locally with an inline SVG; no CDN or internet.
+- The daemon exits `98` on bind failure; systemd is configured not to loop.
+- `StateDirectory` keeps SQLite out of the repo; the repo contains no database.
+- Android test `org.json` needs `org.json:json` on the JVM test classpath
+  because `android.jar` only has stubs.
+- `ServerUrl.normalize` must reject explicit non-http schemes before adding a
+  default scheme, and wrap `URI` syntax errors as `IllegalArgumentException`.
+- The browser UI stores the token in `localStorage`; the report URL can carry a
+  query token for direct access.
+- Do not commit runtime data, local config, logs, or secrets.
+- Do not push commits; the user handles GitHub uploads.
+- Do not modify the archived `smart_kit_sdk` repository.
+
+## Restore checklist
+
+1. `cd ~/src/intel_sensor_kit && git status` and review the current commit.
+2. Recreate the Python environment:
+   `python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'`.
+3. Restore `config.local.json` from a private backup (kit hosts/MACs, token,
+   `db_path` under `~/.local/state/intel_sensor_kit/`, `http.host: 0.0.0.0`).
+4. Install the service:
+   `cp deploy/systemd/intel-sensor-kit.service ~/.config/systemd/user/`;
+   `systemctl --user daemon-reload`;
+   `systemctl --user enable --now intel-sensor-kit.service`;
+   `loginctl enable-linger "$USER"`.
+5. Allow the LAN port in UFW (prefer a LAN-scoped rule).
+6. Run `.venv/bin/python -m pytest` and the Android Gradle test/build.
+7. Verify `curl -H "Authorization: Bearer <token>" http://127.0.0.1:8787/health`
+   returns the configured kit count, then open the UI/report.
+8. Install the APK on the phone/emulator and confirm live updates.
+9. Read `docs/PROTOCOL.md`, `docs/API.md`, and `docs/ARCHITECTURE.md` before
+   changing protocol or daemon behavior.
+
+## Credits and provenance
+
+- **Original project:** [`rpgrca/smart_kit_sdk`](https://github.com/rpgrca/smart_kit_sdk)
+  — the author's earlier Python exploration of the BGH/Solidmation cloud API
+  (2023). It is the starting point and motivation for this local-first rewrite.
+- **Cloned reference implementation:** [`firtman/bgh_smart`](https://github.com/firtman/bgh_smart)
+  — MIT-licensed Home Assistant integration and local UDP implementation,
+  cloned/studied for protocol details. See `THIRD_PARTY_NOTICES.md`.
+- **Community:** contributors to the `bgh_smart` issues who documented the
+  HPA-4911 linkage, codec, and beep procedures.
+- **Interoperability analysis:** the official BGH Smart Control Android app was
+  studied to understand the local protocol. No proprietary code or assets are
+  included.
+- **AI coding agent:** [OpenCode](https://opencode.ai) with DeepSeek V4.1 Flash
+  1017 assisted with protocol analysis, implementation, tests, documentation,
+  the Android app, and deployment.
+- **Device work:** the HPA-4911 kits on the author's home LAN.
+
+## Last known verification
+
+- `systemctl --user is-active intel-sensor-kit.service` → `active`
+- `GET /health` → 5 kits
+- Phone app → live updates over Wi-Fi, report page rendered in Chrome
+- Git HEAD before this handoff commit: `fcf5195 fix: keep daemon SQLite state
+  outside the repository`

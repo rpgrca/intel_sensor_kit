@@ -262,6 +262,9 @@ tests against a real kit will be added separately.
 CI runs Ruff and Pytest on Python 3.10–3.13, enforces 90% coverage, and uploads
 `coverage.xml` as an artifact.
 
+Session handoff notes, runtime parameters, and restore steps are in
+[AGENT.md](AGENT.md).
+
 ## Protocol documentation
 
 - [Protocol reference](docs/PROTOCOL.md)
@@ -278,14 +281,21 @@ CI runs Ruff and Pytest on Python 3.10–3.13, enforces 90% coverage, and upload
 
 ## Credits
 
-This project builds on the reverse-engineering work of the community:
+This project builds on earlier work by the author and the community:
 
+- [rpgrca/smart_kit_sdk](https://github.com/rpgrca/smart_kit_sdk) — the
+  author's original Python exploration of the BGH/Solidmation cloud API (2023).
+  It is the starting point and motivation for this local-first rewrite.
 - [firtman/bgh_smart](https://github.com/firtman/bgh_smart) — MIT-licensed Home
-  Assistant integration and the original local UDP implementation.
+  Assistant integration and the original local UDP implementation, cloned and
+  studied for the protocol details.
 - The contributors to the `bgh_smart` issues who documented the HPA-4911
   linkage, codec, and beep procedures.
 - Interoperability analysis of the official BGH Smart Control Android app,
   used only to understand the local protocol.
+- [OpenCode](https://opencode.ai) with DeepSeek V4.1 Flash 1017 — the AI coding
+  agent used for protocol analysis, implementation, tests, documentation, the
+  Android app, and deployment.
 
 See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for details.
 

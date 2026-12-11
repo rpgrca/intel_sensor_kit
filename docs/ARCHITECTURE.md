@@ -140,4 +140,5 @@ plug if energy data is required.
 ## Related documents
 
 - [Protocol reference](PROTOCOL.md)
+- [Session handoff notes](../AGENT.md)
 - [README](../README.md)
