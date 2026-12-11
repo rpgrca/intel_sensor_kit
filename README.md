@@ -111,6 +111,32 @@ endpoints and examples.
 The API is local-only by default. Put it behind a VPN or a trusted reverse proxy
 before exposing it outside the house.
 
+### Run as a systemd user service
+
+A unit is provided at
+[`deploy/systemd/intel-sensor-kit.service`](deploy/systemd/intel-sensor-kit.service).
+It runs as the current user and reads
+`~/src/intel_sensor_kit/config.local.json`.
+
+```bash
+mkdir -p ~/.config/systemd/user
+cp deploy/systemd/intel-sensor-kit.service ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now intel-sensor-kit.service
+loginctl enable-linger "$USER"
+```
+
+Lingering makes the service start at boot even when you are not logged in.
+Check it with:
+
+```bash
+systemctl --user status intel-sensor-kit.service
+journalctl --user -u intel-sensor-kit.service -f
+```
+
+See [`deploy/systemd/README.md`](deploy/systemd/README.md) for restart and
+uninstall instructions.
+
 ## Browser UI
 
 Open:

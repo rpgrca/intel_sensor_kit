@@ -1,0 +1,26 @@
+[Unit]
+Description=Intel Sensor Kit daemon (BGH/Solidmation HPA-4911)
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/src/intel_sensor_kit
+ExecStart=%h/src/intel_sensor_kit/.venv/bin/python -m intel_sensor_kit.daemon --config %h/src/intel_sensor_kit/config.local.json
+Environment=PYTHONUNBUFFERED=1
+SyslogIdentifier=intel-sensor-kit
+Restart=on-failure
+RestartSec=5s
+UMask=0077
+
+# Hardening
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=%h/src/intel_sensor_kit
+ProtectControlGroups=true
+ProtectKernelTunables=true
+RestrictSUIDSGID=true
+LockPersonality=true
+
+[Install]
+WantedBy=default.target
