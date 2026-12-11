@@ -94,6 +94,16 @@ class ReportTests(unittest.TestCase):
         self.assertIn("refreshReport", html)
         self.assertIn("setInterval", html)
 
+    def test_report_samples_are_newest_first(self) -> None:
+        html = render_report("office", ROWS, SUMMARY, 0.0, 120.0)
+
+        newest = html.index('<td data-epoch="120.000">')
+        middle = html.index('<td data-epoch="60.000">')
+        oldest = html.index('<td data-epoch="0.000">')
+        self.assertLess(newest, middle)
+        self.assertLess(middle, oldest)
+        self.assertIn("Samples (newest first)", html)
+
     def test_report_timestamps_use_browser_timezone(self) -> None:
         html = render_report("office", ROWS, SUMMARY, 0.0, 120.0)
 
@@ -103,6 +113,8 @@ class ReportTests(unittest.TestCase):
         self.assertIn('data-from="0.000" data-to="120.000"', html)
         self.assertIn("applyLocalTimes", html)
         self.assertIn("localDateTimeValue", html)
+        self.assertIn("timezoneLabel", html)
+        self.assertIn('id="report-timezone"', html)
         self.assertIn("addEventListener('submit'", html)
         self.assertIn("Times use your browser's timezone", html)
 

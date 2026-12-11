@@ -230,7 +230,7 @@ report with:
 - on/off bands,
 - min/max/average temperatures,
 - total on/off time,
-- a sample table.
+- a newest-first sample table.
 
 The report refreshes its data every 60 seconds in place, without resetting the
 date form. The main browser page also auto-refreshes and uses SSE updates,

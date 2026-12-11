@@ -77,6 +77,20 @@ function localDateTimeValue(epochSeconds) {
     pad(date.getMinutes()) + ':' + pad(date.getSeconds());
 }
 
+function timezoneLabel() {
+  try {
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const offset = -new Date().getTimezoneOffset();
+    const sign = offset >= 0 ? '+' : '-';
+    const hours = pad(Math.floor(Math.abs(offset) / 60));
+    const minutes = pad(Math.abs(offset) % 60);
+    const utc = 'UTC' + sign + hours + ':' + minutes;
+    return zone ? ' (' + zone + ', ' + utc + ')' : ' (' + utc + ')';
+  } catch (error) {
+    return '';
+  }
+}
+
 function syncRangeInputs(from, to) {
   if (!reportForm) return;
   reportForm.dataset.from = String(from);
@@ -95,6 +109,8 @@ function applyLocalTimes() {
       ? localTimeValue(epoch)
       : localDateTimeValue(epoch);
   });
+  const zone = document.getElementById('report-timezone');
+  if (zone) zone.textContent = timezoneLabel();
   if (reportForm) {
     const from = Number(reportForm.dataset.from);
     const to = Number(reportForm.dataset.to);
@@ -559,7 +575,7 @@ def render_report(
     ) or "—"
 
     table_rows = []
-    for row in rows[-200:]:
+    for row in reversed(rows[-200:]):
         table_rows.append(
             "<tr>"
             f"<td data-epoch=\"{row.timestamp:.3f}\">"
@@ -574,13 +590,16 @@ def render_report(
     table = ""
     if table_rows:
         table = (
-            "<h2>Samples</h2>"
+            "<h2>Samples (newest first)</h2>"
             "<table><thead><tr><th>Time</th><th>Mode</th><th>Fan</th>"
             "<th>Measured °C</th><th>Target °C</th><th>Online</th></tr></thead>"
             f"<tbody>{''.join(table_rows)}</tbody></table>"
         )
         if len(rows) > 200:
-            table += f"<p class=\"note\">Showing the last 200 of {len(rows)} samples.</p>"
+            table += (
+                f"<p class=\"note\">Showing the newest 200 of {len(rows)} "
+                "samples.</p>"
+            )
 
     chart = _chart_svg(rows, from_ts, to_ts)
 
@@ -633,7 +652,7 @@ def render_report(
       <button type="button" data-zoom-out disabled>Zoom out</button>
     </div>
   </form>
-  <p class="note">Times use your browser's timezone. Drag across the chart to zoom the time range. Zoom out restores the previous range.</p>
+  <p class="note">Times use your browser's timezone<span id="report-timezone"></span>. Drag across the chart to zoom the time range. Zoom out restores the previous range.</p>
   <p class="note" id="report-updated" aria-live="polite">Auto-refresh every 60 s</p>
 
   <div id="report-body">

@@ -249,7 +249,7 @@ with:
 - on/off bands,
 - min/max/average temperatures,
 - total on/off duration,
-- a sample table and date-range form.
+- a newest-first sample table and date-range form.
 
 The report replaces its data every 60 seconds in place, so the chart and
 summary stay current without disturbing the date inputs. Chart labels, sample

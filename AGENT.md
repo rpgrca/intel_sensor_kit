@@ -19,7 +19,7 @@ BGH/Solidmation Smart Control Kit (HPA-4911) ecosystem:
 
 At the end of this session:
 
-- Python test suite: **325 passed, 75 subtests, 96% coverage**, `ruff` clean.
+- Python test suite: **326 passed, 75 subtests, 96% coverage**, `ruff` clean.
 - Android JVM tests: **21 passed**; debug APK built and installed on the phone.
 - Daemon runs as a systemd user service with lingering enabled.
 - SQLite history lives outside the repository.
@@ -231,9 +231,9 @@ Authentication is `Authorization: Bearer <token>` or `?token=<token>`.
 Prefer the header or the browser UI; query tokens appear in history/logs.
 
 Reports are self-contained HTML with an inline SVG (no CDN), measured/target
-lines, on/off bands, summary cards, a sample table, and a date-range form.
-`from`/`to` accept Unix timestamps or ISO-8601; the default is the last 24
-hours.
+lines, on/off bands, summary cards, a newest-first sample table, and a
+date-range form. `from`/`to` accept Unix timestamps or ISO-8601; the default is
+the last 24 hours. Times are rendered in the browser's timezone.
 
 ## Android app
 
@@ -284,7 +284,7 @@ cd ~/src/intel_sensor_kit
 .venv/bin/python -m ruff check src tests
 ```
 
-- 325 tests, 75 subtests, 96% coverage at session end.
+- 326 tests, 75 subtests, 96% coverage at session end.
 - Mutation baseline (last full run, before the startup edge-case batch): 4,178
   mutants, 3,315 killed, 837 survived, 4 timeouts, 22 skipped (~79.8%).
 - mutmut configuration is in `setup.cfg`; `requirements.txt` installs mutmut.
