@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 from intel_sensor_kit import protocol
-from intel_sensor_kit.history import HistoryStore
+from intel_sensor_kit.history import HistoryStore, HistorySummary
 
 STATUS = protocol.Status(
     mode=protocol.MODE_COOL,
@@ -18,6 +18,18 @@ STATUS = protocol.Status(
     timer_on_minutes=0,
     timer_off_minutes=0,
 )
+
+
+def status(mode: int, measured: float, target: float) -> protocol.Status:
+    return protocol.Status(
+        mode=mode,
+        fan=protocol.FAN_LOW,
+        flags=0,
+        measured_temperature=measured,
+        target_temperature=target,
+        timer_on_minutes=0,
+        timer_off_minutes=0,
+    )
 
 
 class HistoryStoreTests(unittest.TestCase):
@@ -67,6 +79,51 @@ class HistoryStoreTests(unittest.TestCase):
     def test_recent_rejects_non_positive_limit(self) -> None:
         with self.assertRaises(ValueError):
             self.store.recent(limit=0)
+
+    def test_range_filters_and_orders(self) -> None:
+        self.store.record("office", STATUS, timestamp=1.0)
+        self.store.record("kitchen", STATUS, timestamp=2.0)
+        self.store.record("office", STATUS, timestamp=3.0)
+
+        rows = self.store.range("office", 1.0, 3.0)
+
+        self.assertEqual([row.timestamp for row in rows], [1.0, 3.0])
+
+    def test_summary(self) -> None:
+        self.store.record("office", status(protocol.MODE_COOL, 20.0, 22.0), timestamp=0.0)
+        self.store.record("office", status(protocol.MODE_OFF, 21.0, 22.0), timestamp=10.0)
+        self.store.record("office", status(protocol.MODE_COOL, 22.0, 23.0), timestamp=20.0)
+        self.store.record("office", status(protocol.MODE_OFF, 23.0, 23.0), timestamp=30.0)
+
+        summary = self.store.summary("office", 0.0, 30.0)
+
+        self.assertIsInstance(summary, HistorySummary)
+        self.assertEqual(summary.count, 4)
+        self.assertEqual(summary.start, 0.0)
+        self.assertEqual(summary.end, 30.0)
+        self.assertAlmostEqual(summary.min_measured, 20.0)
+        self.assertAlmostEqual(summary.max_measured, 23.0)
+        self.assertAlmostEqual(summary.avg_measured, 21.5)
+        self.assertAlmostEqual(summary.min_target, 22.0)
+        self.assertAlmostEqual(summary.max_target, 23.0)
+        self.assertAlmostEqual(summary.avg_target, 22.5)
+        self.assertAlmostEqual(summary.on_seconds, 20.0)
+        self.assertAlmostEqual(summary.off_seconds, 10.0)
+        self.assertEqual(summary.mode_counts[protocol.MODE_COOL], 2)
+        self.assertEqual(summary.mode_counts[protocol.MODE_OFF], 2)
+
+    def test_empty_summary(self) -> None:
+        summary = self.store.summary("office", 0.0, 30.0)
+
+        self.assertEqual(summary.count, 0)
+        self.assertEqual(summary.start, 0.0)
+        self.assertEqual(summary.end, 30.0)
+        self.assertIsNone(summary.min_measured)
+        self.assertIsNone(summary.max_measured)
+        self.assertIsNone(summary.avg_measured)
+        self.assertEqual(summary.on_seconds, 0.0)
+        self.assertEqual(summary.off_seconds, 0.0)
+        self.assertEqual(summary.mode_counts, {})
 
     def test_persists_to_file(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
