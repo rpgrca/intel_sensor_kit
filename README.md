@@ -105,6 +105,17 @@ cp config.example.json config.json
 python -m intel_sensor_kit.daemon --config config.json
 ```
 
+If the address is already in use, the daemon prints a clear error and exits
+with status `98` instead of a traceback:
+
+```text
+intel-sensor-kit: cannot bind to 0.0.0.0:8787: Address already in use
+Another daemon may already be running. Stop it, or change http.host/http.port in the config.
+```
+
+The provided systemd unit uses `RestartPreventExitStatus=98`, so it will not
+restart-loop in that case.
+
 Default address: `http://127.0.0.1:8787`. See [docs/API.md](docs/API.md) for
 endpoints and examples.
 

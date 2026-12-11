@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import http.client
 import json
 import threading
@@ -11,7 +12,7 @@ from intel_sensor_kit import protocol
 from intel_sensor_kit.agent import KitConfig, KitState
 from intel_sensor_kit.api import Api, ApiResponse
 from intel_sensor_kit.events import EventBus
-from intel_sensor_kit.server import make_server
+from intel_sensor_kit.server import ServerBindError, make_server
 
 
 class StubApi:
@@ -38,6 +39,16 @@ class ServerTests(unittest.TestCase):
         self.thread.start()
         self.host, self.port = self.server.server_address
         self.addCleanup(self.stop)
+
+    def test_make_server_reports_address_in_use(self) -> None:
+        with self.assertRaises(ServerBindError) as caught:
+            make_server(self.api, self.host, self.port)
+
+        error = caught.exception
+        self.assertEqual(error.host, self.host)
+        self.assertEqual(error.port, self.port)
+        self.assertEqual(error.errno, errno.EADDRINUSE)
+        self.assertIn("in use", error.reason.lower())
 
     def stop(self) -> None:
         self.server.shutdown()

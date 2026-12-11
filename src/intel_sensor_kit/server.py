@@ -132,6 +132,16 @@ class ApiRequestHandler(BaseHTTPRequestHandler):
         del format, args
 
 
+class ServerBindError(OSError):
+    """The HTTP server could not bind to its configured address."""
+
+    def __init__(self, host: str, port: int, error: OSError) -> None:
+        self.host = host
+        self.port = port
+        self.reason = error.strerror or str(error)
+        super().__init__(error.errno, self.reason)
+
+
 def make_server(
     api: Api,
     host: str = "127.0.0.1",
@@ -145,7 +155,10 @@ def make_server(
         (ApiRequestHandler,),
         {"api": api, "sse_heartbeat": sse_heartbeat},
     )
-    server = ThreadingHTTPServer((host, port), handler)
+    try:
+        server = ThreadingHTTPServer((host, port), handler)
+    except OSError as error:
+        raise ServerBindError(host, port, error) from error
     server.daemon_threads = True
     return server
 

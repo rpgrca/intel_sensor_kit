@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import argparse
+import errno
 import json
+import sys
 import threading
 import time
 from collections.abc import Callable
@@ -16,7 +18,9 @@ from .agent import Agent, KitConfig
 from .api import Api
 from .events import EventBus
 from .history import HistoryStore
-from .server import make_server
+from .server import ServerBindError, make_server
+
+EXIT_BIND_FAILED = 98
 
 
 class StopEvent(Protocol):
@@ -209,21 +213,32 @@ class Daemon:
 def build_runtime(config: DaemonConfig) -> tuple[Daemon, Api, ThreadingHTTPServer]:
     """Wire the agent, history, API, and HTTP server."""
     agent = Agent(config.kits)
-    history = HistoryStore(config.db_path)
-    event_bus = EventBus()
-    daemon = Daemon(
-        agent,
-        history,
-        tick_interval=config.tick_interval,
-        event_bus=event_bus,
-    )
-    api = Api(
-        agent,
-        history,
-        token=config.api_token,
-        event_bus=event_bus,
-    )
-    server = make_server(api, config.http_host, config.http_port)
+    try:
+        history = HistoryStore(config.db_path)
+    except BaseException:
+        agent.close()
+        raise
+
+    try:
+        event_bus = EventBus()
+        daemon = Daemon(
+            agent,
+            history,
+            tick_interval=config.tick_interval,
+            event_bus=event_bus,
+        )
+        api = Api(
+            agent,
+            history,
+            token=config.api_token,
+            event_bus=event_bus,
+        )
+        server = make_server(api, config.http_host, config.http_port)
+    except BaseException:
+        history.close()
+        agent.close()
+        raise
+
     return daemon, api, server
 
 
@@ -237,7 +252,26 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     config = load_config(args.config)
-    daemon, _api, server = build_runtime(config)
+    try:
+        daemon, _api, server = build_runtime(config)
+    except ServerBindError as error:
+        print(
+            f"intel-sensor-kit: cannot bind to "
+            f"{error.host}:{error.port}: {error.reason}",
+            file=sys.stderr,
+        )
+        if error.errno == errno.EADDRINUSE:
+            hint = (
+                "Another daemon may already be running. Stop it, or change "
+                "http.host/http.port in the config."
+            )
+        else:
+            hint = (
+                "Check http.host/http.port in the config and that the "
+                "daemon can use this address."
+            )
+        print(hint, file=sys.stderr)
+        return EXIT_BIND_FAILED
 
     stop = threading.Event()
     thread = threading.Thread(

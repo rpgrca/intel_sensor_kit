@@ -34,6 +34,9 @@ systemctl --user restart intel-sensor-kit.service
 ```
 
 The unit uses `Restart=on-failure`, so a crash is retried after 5 seconds.
+A bind failure exits with status `98`, which the unit excludes via
+`RestartPreventExitStatus=98`; systemd will not restart-loop when the port is
+already in use.
 
 ## Notes
 

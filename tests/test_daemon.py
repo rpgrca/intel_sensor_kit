@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import errno
 import json
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -13,6 +14,7 @@ from unittest.mock import MagicMock, patch
 from intel_sensor_kit import protocol
 from intel_sensor_kit.agent import KitConfig, KitState
 from intel_sensor_kit.daemon import (
+    EXIT_BIND_FAILED,
     Daemon,
     DaemonConfig,
     build_runtime,
@@ -20,6 +22,7 @@ from intel_sensor_kit.daemon import (
     main,
 )
 from intel_sensor_kit.history import HistoryRecord
+from intel_sensor_kit.server import ServerBindError
 
 CONFIG = {
     "api_token": "secret",
@@ -566,6 +569,83 @@ class DaemonTests(unittest.TestCase):
         thread.join.assert_called_once_with(timeout=5)
         fake_server.server_close.assert_called_once_with()
         fake_daemon.close.assert_called_once_with()
+
+    def test_main_reports_busy_address_without_traceback(self) -> None:
+        config = DaemonConfig(
+            kits=(KitConfig(name="office", host="192.168.1.50", mac="ac:cf:23:77:fb:fe"),),
+            http_host="127.0.0.1",
+            http_port=8787,
+        )
+        bind_error = ServerBindError(
+            "127.0.0.1",
+            8787,
+            OSError(errno.EADDRINUSE, "Address already in use"),
+        )
+        stderr = StringIO()
+
+        with (
+            patch("intel_sensor_kit.daemon.load_config", return_value=config),
+            patch("intel_sensor_kit.daemon.build_runtime", side_effect=bind_error),
+            redirect_stderr(stderr),
+        ):
+            result = main(["--config", "config.json"])
+
+        self.assertEqual(result, EXIT_BIND_FAILED)
+        message = stderr.getvalue()
+        self.assertIn("cannot bind to 127.0.0.1:8787", message)
+        self.assertIn("already in use", message.lower())
+        self.assertIn("another daemon", message.lower())
+        self.assertNotIn("Traceback", message)
+
+    def test_main_reports_other_bind_errors_without_daemon_hint(self) -> None:
+        config = DaemonConfig(
+            kits=(KitConfig(name="office", host="192.168.1.50", mac="ac:cf:23:77:fb:fe"),),
+            http_host="127.0.0.1",
+            http_port=80,
+        )
+        bind_error = ServerBindError(
+            "127.0.0.1",
+            80,
+            OSError(errno.EACCES, "Permission denied"),
+        )
+        stderr = StringIO()
+
+        with (
+            patch("intel_sensor_kit.daemon.load_config", return_value=config),
+            patch("intel_sensor_kit.daemon.build_runtime", side_effect=bind_error),
+            redirect_stderr(stderr),
+        ):
+            result = main(["--config", "config.json"])
+
+        self.assertEqual(result, EXIT_BIND_FAILED)
+        message = stderr.getvalue()
+        self.assertIn("cannot bind to 127.0.0.1:80", message)
+        self.assertIn("permission denied", message.lower())
+        self.assertNotIn("another daemon", message.lower())
+
+    def test_build_runtime_closes_resources_when_bind_fails(self) -> None:
+        config = DaemonConfig(
+            kits=(KitConfig(name="office", host="192.168.1.50", mac="ac:cf:23:77:fb:fe"),)
+        )
+        bind_error = ServerBindError(
+            "127.0.0.1",
+            8787,
+            OSError(errno.EADDRINUSE, "Address already in use"),
+        )
+
+        with (
+            patch("intel_sensor_kit.daemon.Agent") as agent_cls,
+            patch("intel_sensor_kit.daemon.HistoryStore") as history_cls,
+            patch("intel_sensor_kit.daemon.EventBus"),
+            patch("intel_sensor_kit.daemon.Daemon"),
+            patch("intel_sensor_kit.daemon.Api"),
+            patch("intel_sensor_kit.daemon.make_server", side_effect=bind_error),
+            self.assertRaises(ServerBindError),
+        ):
+            build_runtime(config)
+
+        history_cls.return_value.close.assert_called_once_with()
+        agent_cls.return_value.close.assert_called_once_with()
 
     def test_build_runtime_uses_defaults(self) -> None:
         config = DaemonConfig(
