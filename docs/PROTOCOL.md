@@ -191,6 +191,10 @@ Observed HPA-4911 behavior with a 3-cell IR-unit pack:
   that range as invalid/unavailable.
 - The red/green LED is local to the hardware and is not exposed by the
   protocol. Software can only infer the condition from the IR status response.
+- The IR unit has a recessed button: a short press reboots/re-registers it
+  (useful after charging); a long press factory-resets it and requires
+  re-syncing/configuration. Until it is recognized again, the base reports
+  `battery=0`/RSSI `129`.
 - Recovery is immediate at the kit; how quickly the daemon notices depends on
   its `ir_interval` (default 60 s; 15 s while the IR unit is missing).
 

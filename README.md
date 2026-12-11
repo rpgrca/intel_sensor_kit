@@ -26,7 +26,7 @@ The HPA-4911 kit has two units:
 | Unit | Description |
 |---|---|
 | WiFi base | Plugs into the wall; has a pass-through outlet and a link button. Connects to 2.4 GHz WiFi and speaks UDP on ports 20910/20911. |
-| IR unit | Battery-powered satellite that talks to the base over BLE and emits IR to the air conditioner. It also measures ambient temperature. |
+| IR unit | Battery-powered satellite that talks to the base over BLE and emits IR to the air conditioner. It also measures ambient temperature. A small recessed button reboots it with a short press; a long press factory-resets it. |
 
 The protocol is implemented by the WiFi base. The IR unit is transparent to the
 network.
@@ -283,6 +283,12 @@ Session handoff notes, runtime parameters, and restore steps are in
   `custom 90 [0]` when finished.
 - The codec must match the air conditioner. Relearn from the original remote
   when in doubt.
+- After charging the IR unit, a **short press** of its recessed button
+  reboots/re-registers it. A **long press** factory-resets it and requires
+  re-syncing and codec setup; use it only intentionally.
+- If the base is online but IR shows `present: false`, check the batteries and
+  try a short press. The daemon retries IR status every 15 seconds while the
+  unit is missing; no daemon restart is needed.
 
 ## Credits
 

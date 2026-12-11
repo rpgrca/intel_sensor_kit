@@ -80,9 +80,9 @@ Network facts from the session:
 
 ### IR-unit battery behavior (observed 2026-12-11)
 
-The IR unit uses a **3-cell pack**. Present readings were ~3729–3775 mV
-(~1.24 V per cell), which is normal for 3xNiMH and mid-range for 3xAlkaline.
-Exact chemistry was not confirmed.
+The IR unit uses a **3-cell rechargeable pack**. Present readings were
+~3729–3775 mV (~1.24 V per cell), consistent with 3xNiMH. The exact chemistry
+was not confirmed beyond “rechargeable”.
 
 Battery-removal test on the downstairs office kit (`.10`):
 
@@ -90,10 +90,24 @@ Battery-removal test on the downstairs office kit (`.10`):
   `RSSI=129`; the IR MAC stayed the same.
 - The base remained **online** and kept reporting HVAC status; only the IR
   unit was unavailable.
-- Recovery after reinsertion was immediate at the kit.
-- The daemon kept the previous value until its 300 s IR poll; after restart it
-  refreshed immediately. This is the main handling gap.
+- Recovery after reinsertion was immediate at the kit; the IR unit may need a
+  short press of its recessed button to be recognized again after charging.
+- Before the fix, the daemon kept the previous value until its 300 s IR poll.
+  It now polls every 60 s, retries every 15 s while the unit is absent, and
+  publishes SSE updates on IR changes.
 - The red/green LED is local to the hardware and not exposed by the protocol.
+
+#### IR-unit button
+
+- **Short press:** reboots/re-registers the IR unit. Use this after charging if
+  the base does not recognize it. No reconfiguration is needed.
+- **Long press:** factory-resets the IR unit. It then needs to be re-synced and
+  its codec/sensor configuration set up again (the CLI `learn` flow and the
+  original remote are the recovery path).
+- Until the base recognizes the unit again it reports `battery=0`/`RSSI=129`,
+  so the software shows `present: false`. It cannot distinguish “not
+  recognized” from “battery missing”; a short press plus the 15 s retry is the
+  normal recovery path. No daemon restart is required.
 
 Implication: `battery=0` / RSSI outside 1–84 means “IR unit offline or battery
 missing.” The API now exposes `present`, `low_battery`, and `age_seconds`; the
