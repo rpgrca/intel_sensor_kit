@@ -114,8 +114,10 @@ intel-sensor-kit: cannot bind to 0.0.0.0:8787: Address already in use
 Another daemon may already be running. Stop it, or change http.host/http.port in the config.
 ```
 
-The provided systemd unit uses `RestartPreventExitStatus=98`, so it will not
-restart-loop in that case.
+Invalid or missing configuration exits with status `78`. Other startup failures
+such as an unwritable database path or UDP port 20911 being unavailable exit
+with `98`. The provided systemd unit uses
+`RestartPreventExitStatus=78 98`, so it will not restart-loop for these errors.
 
 Default address: `http://127.0.0.1:8787`. See [docs/API.md](docs/API.md) for
 endpoints and examples.
@@ -282,11 +284,12 @@ Mutation testing:
 
 The mutmut configuration lives in `setup.cfg` and runs the pytest suite.
 
-At the last full run: **4,178 mutants, 3,315 killed, 837 survived, 4 timeouts,
-22 skipped** (about 79.8% of non-skipped mutants killed). Most survivors are
-argparse help/description text, SVG layout and HTML string formatting, and
-defensive/error-message branches. Prefer behavioral tests when adding coverage;
-do not chase help-text or purely visual mutations.
+At the last full run (before the startup edge-case tests): **4,178 mutants,
+3,315 killed, 837 survived, 4 timeouts, 22 skipped** (about 79.8% of non-skipped
+mutants killed). Most survivors are argparse help/description text, SVG layout
+and HTML string formatting, and defensive/error-message branches. Prefer
+behavioral tests when adding coverage; do not chase help-text or purely visual
+mutations.
 
 Tests use a fake transport and never touch real hardware. The protocol,
 client, agent, API, and daemon layers are covered by unit tests; integration

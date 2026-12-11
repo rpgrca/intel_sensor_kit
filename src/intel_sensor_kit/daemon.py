@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import errno
 import json
+import sqlite3
 import sys
 import threading
 import time
@@ -21,6 +22,7 @@ from .history import HistoryStore
 from .server import ServerBindError, make_server
 
 EXIT_BIND_FAILED = 98
+EXIT_CONFIG_FAILED = 78
 
 
 class StopEvent(Protocol):
@@ -294,7 +296,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--config", required=True, help="path to the JSON config")
     args = parser.parse_args(argv)
 
-    config = load_config(args.config)
+    try:
+        config = load_config(args.config)
+    except (OSError, ValueError, TypeError) as error:
+        print(
+            f"intel-sensor-kit: cannot load config {args.config}: {error}",
+            file=sys.stderr,
+        )
+        return EXIT_CONFIG_FAILED
+
     try:
         daemon, _api, server = build_runtime(config)
     except ServerBindError as error:
@@ -315,6 +325,22 @@ def main(argv: list[str] | None = None) -> int:
             )
         print(hint, file=sys.stderr)
         return EXIT_BIND_FAILED
+    except (sqlite3.Error, OSError) as error:
+        print(
+            f"intel-sensor-kit: startup failed: {error}",
+            file=sys.stderr,
+        )
+        print(
+            "Check db_path, UDP port 20911, and file permissions.",
+            file=sys.stderr,
+        )
+        return EXIT_BIND_FAILED
+    except (ValueError, TypeError) as error:
+        print(
+            f"intel-sensor-kit: invalid configuration: {error}",
+            file=sys.stderr,
+        )
+        return EXIT_CONFIG_FAILED
 
     stop = threading.Event()
     thread = threading.Thread(

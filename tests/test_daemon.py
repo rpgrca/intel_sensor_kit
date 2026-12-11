@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import errno
 import json
+import sqlite3
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
@@ -15,6 +16,7 @@ from intel_sensor_kit import protocol
 from intel_sensor_kit.agent import KitConfig, KitState
 from intel_sensor_kit.daemon import (
     EXIT_BIND_FAILED,
+    EXIT_CONFIG_FAILED,
     Daemon,
     DaemonConfig,
     build_runtime,
@@ -792,6 +794,124 @@ class DaemonTests(unittest.TestCase):
         self.assertIn("cannot bind to 127.0.0.1:80", message)
         self.assertIn("permission denied", message.lower())
         self.assertNotIn("another daemon", message.lower())
+
+    def test_main_reports_missing_config_without_traceback(self) -> None:
+        stderr = StringIO()
+
+        with (
+            patch(
+                "intel_sensor_kit.daemon.load_config",
+                side_effect=FileNotFoundError("missing.json"),
+            ) as load,
+            redirect_stderr(stderr),
+        ):
+            result = main(["--config", "missing.json"])
+
+        self.assertEqual(result, EXIT_CONFIG_FAILED)
+        load.assert_called_once_with("missing.json")
+        message = stderr.getvalue()
+        self.assertIn("cannot load config missing.json", message)
+        self.assertNotIn("Traceback", message)
+
+    def test_main_reports_real_missing_config_file(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "missing.json"
+            stderr = StringIO()
+
+            with redirect_stderr(stderr):
+                result = main(["--config", str(path)])
+
+        self.assertEqual(result, EXIT_CONFIG_FAILED)
+        message = stderr.getvalue()
+        self.assertIn(f"cannot load config {path}", message)
+        self.assertNotIn("Traceback", message)
+
+    def test_main_reports_invalid_config_without_traceback(self) -> None:
+        stderr = StringIO()
+
+        with (
+            patch(
+                "intel_sensor_kit.daemon.load_config",
+                side_effect=ValueError("kits are invalid"),
+            ),
+            redirect_stderr(stderr),
+        ):
+            result = main(["--config", "config.json"])
+
+        self.assertEqual(result, EXIT_CONFIG_FAILED)
+        message = stderr.getvalue()
+        self.assertIn("cannot load config config.json", message)
+        self.assertIn("kits are invalid", message)
+        self.assertNotIn("Traceback", message)
+
+    def test_main_reports_startup_oserror(self) -> None:
+        stderr = StringIO()
+        config = DaemonConfig(
+            kits=(KitConfig(name="office", host="192.168.1.50", mac="ac:cf:23:77:fb:fe"),)
+        )
+
+        with (
+            patch("intel_sensor_kit.daemon.load_config", return_value=config),
+            patch(
+                "intel_sensor_kit.daemon.build_runtime",
+                side_effect=OSError(errno.EADDRINUSE, "Address already in use"),
+            ),
+            redirect_stderr(stderr),
+        ):
+            result = main(["--config", "config.json"])
+
+        self.assertEqual(result, EXIT_BIND_FAILED)
+        message = stderr.getvalue()
+        self.assertIn("startup failed", message)
+        self.assertIn("UDP port 20911", message)
+        self.assertNotIn("Traceback", message)
+
+    def test_main_reports_database_startup_error(self) -> None:
+        stderr = StringIO()
+        config = DaemonConfig(
+            kits=(KitConfig(name="office", host="192.168.1.50", mac="ac:cf:23:77:fb:fe"),)
+        )
+
+        with (
+            patch("intel_sensor_kit.daemon.load_config", return_value=config),
+            patch(
+                "intel_sensor_kit.daemon.build_runtime",
+                side_effect=sqlite3.OperationalError(
+                    "unable to open database file"
+                ),
+            ),
+            redirect_stderr(stderr),
+        ):
+            result = main(["--config", "config.json"])
+
+        self.assertEqual(result, EXIT_BIND_FAILED)
+        message = stderr.getvalue()
+        self.assertIn("startup failed", message)
+        self.assertIn("unable to open database file", message)
+        self.assertIn("db_path", message)
+        self.assertNotIn("Traceback", message)
+
+    def test_main_reports_invalid_agent_config(self) -> None:
+        stderr = StringIO()
+        config = DaemonConfig(
+            kits=(KitConfig(name="office", host="192.168.1.50", mac="ac:cf:23:77:fb:fe"),)
+        )
+
+        with (
+            patch("intel_sensor_kit.daemon.load_config", return_value=config),
+            patch(
+                "intel_sensor_kit.daemon.build_runtime",
+                side_effect=ValueError("invalid MAC"),
+            ),
+            redirect_stderr(stderr),
+        ):
+            result = main(["--config", "config.json"])
+
+        self.assertEqual(result, EXIT_CONFIG_FAILED)
+        message = stderr.getvalue()
+        self.assertIn("invalid configuration", message)
+        self.assertIn("invalid MAC", message)
+        self.assertNotIn("Traceback", message)
 
     def test_build_runtime_closes_resources_when_bind_fails(self) -> None:
         config = DaemonConfig(

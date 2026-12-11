@@ -79,6 +79,10 @@ the internet.
 | POST | `/kits/{name}/calibrate` | Calibrate vibration zero and store |
 | GET | `/events` | Server-Sent Events live stream |
 
+Malformed or negative `Content-Length` headers return `400`; request bodies
+larger than 1 MiB return `413`. If an API handler raises an unexpected
+exception, the server returns a JSON `500` instead of dropping the connection.
+
 ## Examples
 
 ```bash

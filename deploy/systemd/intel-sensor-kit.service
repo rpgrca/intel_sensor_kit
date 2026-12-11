@@ -10,9 +10,9 @@ Environment=PYTHONUNBUFFERED=1
 SyslogIdentifier=intel-sensor-kit
 Restart=on-failure
 RestartSec=5s
-# Exit 98 means the HTTP address could not be bound (for example, another
-# daemon is still running). Restarting would only fail again.
-RestartPreventExitStatus=98
+# Exit 98 means the HTTP/UDP address or database could not be initialized;
+# 78 means the configuration is invalid. Restarting would only fail again.
+RestartPreventExitStatus=78 98
 UMask=0077
 
 # Persistent state (SQLite history) lives outside the repository.

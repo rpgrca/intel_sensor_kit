@@ -12,7 +12,7 @@ from intel_sensor_kit import protocol
 from intel_sensor_kit.agent import KitConfig, KitState
 from intel_sensor_kit.api import Api, ApiResponse
 from intel_sensor_kit.events import EventBus
-from intel_sensor_kit.server import ServerBindError, make_server
+from intel_sensor_kit.server import MAX_REQUEST_BODY, ServerBindError, make_server
 
 
 class StubApi:
@@ -49,6 +49,14 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(error.port, self.port)
         self.assertEqual(error.errno, errno.EADDRINUSE)
         self.assertIn("in use", error.reason.lower())
+
+    def test_make_server_reports_invalid_port(self) -> None:
+        with self.assertRaises(ServerBindError) as caught:
+            make_server(self.api, "127.0.0.1", 70000)
+
+        error = caught.exception
+        self.assertEqual(error.port, 70000)
+        self.assertIn("port", error.reason.lower())
 
     def stop(self) -> None:
         self.server.shutdown()
@@ -140,6 +148,65 @@ class ServerTests(unittest.TestCase):
             )
         finally:
             connection.close()
+
+    def raw_request(
+        self,
+        method: str,
+        path: str,
+        headers: dict[str, str],
+    ) -> tuple[int, bytes]:
+        connection = http.client.HTTPConnection(self.host, self.port, timeout=2)
+        try:
+            connection.putrequest(method, path)
+            for key, value in headers.items():
+                connection.putheader(key, value)
+            connection.endheaders()
+            response = connection.getresponse()
+            return response.status, response.read()
+        finally:
+            connection.close()
+
+    def test_rejects_invalid_content_length(self) -> None:
+        status, body = self.raw_request(
+            "POST",
+            "/kits",
+            {"Content-Length": "not-a-number"},
+        )
+
+        self.assertEqual(status, 400)
+        self.assertEqual(json.loads(body)["error"], "invalid Content-Length")
+
+    def test_rejects_negative_content_length(self) -> None:
+        status, body = self.raw_request(
+            "POST",
+            "/kits",
+            {"Content-Length": "-1"},
+        )
+
+        self.assertEqual(status, 400)
+        self.assertEqual(json.loads(body)["error"], "invalid Content-Length")
+
+    def test_rejects_oversized_request_body(self) -> None:
+        status, body = self.raw_request(
+            "POST",
+            "/kits",
+            {"Content-Length": str(MAX_REQUEST_BODY + 1)},
+        )
+
+        self.assertEqual(status, 413)
+        self.assertEqual(json.loads(body)["error"], "request body too large")
+
+    def test_api_exception_returns_500(self) -> None:
+        def explode(*args: object, **kwargs: object) -> ApiResponse:
+            del args, kwargs
+            raise RuntimeError("boom")
+
+        self.api.handle = explode  # type: ignore[method-assign]
+
+        status, body = self.request("GET", "/health")
+
+        self.assertEqual(status, 500)
+        self.assertEqual(json.loads(body)["error"], "internal server error")
 
     def test_openapi_json(self) -> None:
         status, body = self.request("GET", "/openapi.json")

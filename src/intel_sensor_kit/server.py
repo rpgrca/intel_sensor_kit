@@ -12,6 +12,8 @@ from .api import Api
 from .openapi import OPENAPI_JSON, SWAGGER_UI_HTML
 from .web import INDEX_HTML
 
+MAX_REQUEST_BODY = 1024 * 1024
+
 
 class ApiRequestHandler(BaseHTTPRequestHandler):
     """Translate HTTP requests into ``Api.handle`` calls."""
@@ -54,20 +56,40 @@ class ApiRequestHandler(BaseHTTPRequestHandler):
 
         try:
             length = int(self.headers.get("Content-Length", "0") or "0")
-        except ValueError:
-            length = 0
-        body = self.rfile.read(length) if length > 0 else b""
-        response = self.api.handle(
-            method,
-            self.path,
-            dict(self.headers.items()),
-            body,
-        )
-        self.send_response(response.status)
-        self.send_header("Content-Type", response.content_type)
-        self.send_header("Content-Length", str(len(response.body)))
-        self.end_headers()
-        self.wfile.write(response.body)
+        except (TypeError, ValueError):
+            self._send_json(400, {"error": "invalid Content-Length"})
+            return
+        if length < 0:
+            self._send_json(400, {"error": "invalid Content-Length"})
+            return
+        if length > MAX_REQUEST_BODY:
+            self._send_json(413, {"error": "request body too large"})
+            return
+
+        try:
+            body = self.rfile.read(length) if length > 0 else b""
+        except (OSError, ValueError):
+            return
+
+        try:
+            response = self.api.handle(
+                method,
+                self.path,
+                dict(self.headers.items()),
+                body,
+            )
+        except Exception:  # noqa: BLE001 - never drop a request without a response
+            self._send_json(500, {"error": "internal server error"})
+            return
+
+        try:
+            self.send_response(response.status)
+            self.send_header("Content-Type", response.content_type)
+            self.send_header("Content-Length", str(len(response.body)))
+            self.end_headers()
+            self.wfile.write(response.body)
+        except (BrokenPipeError, ConnectionResetError):
+            return
 
     def _handle_events(self, query_string: str) -> None:
         if self.api.event_bus is None:
@@ -135,11 +157,15 @@ class ApiRequestHandler(BaseHTTPRequestHandler):
 class ServerBindError(OSError):
     """The HTTP server could not bind to its configured address."""
 
-    def __init__(self, host: str, port: int, error: OSError) -> None:
+    def __init__(self, host: str, port: int, error: BaseException) -> None:
         self.host = host
         self.port = port
-        self.reason = error.strerror or str(error)
-        super().__init__(error.errno, self.reason)
+        self.reason = (
+            getattr(error, "strerror", None)
+            or getattr(error, "reason", None)
+            or str(error)
+        )
+        super().__init__(getattr(error, "errno", None), self.reason)
 
 
 def make_server(
@@ -157,7 +183,7 @@ def make_server(
     )
     try:
         server = ThreadingHTTPServer((host, port), handler)
-    except OSError as error:
+    except (OSError, OverflowError) as error:
         raise ServerBindError(host, port, error) from error
     server.daemon_threads = True
     return server
