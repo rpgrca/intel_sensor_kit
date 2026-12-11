@@ -154,6 +154,27 @@ Click **Authorize** in Swagger UI and enter the API token for protected
 endpoints. The page loads Swagger UI from the unpkg CDN, so it needs internet
 access. If you are offline, use the built-in `/` page or `docs/API.md`.
 
+## History and reports
+
+The daemon records status changes plus a periodic sample every
+`sample_interval` seconds (default `60`). Each kit has a self-contained HTML
+report with:
+
+- measured vs target temperature chart (inline SVG, no CDN needed),
+- on/off bands,
+- min/max/average temperatures,
+- total on/off time,
+- a sample table.
+
+Open the browser UI at `/` and click **Report**, or go directly to:
+
+```text
+http://127.0.0.1:8787/kits/<kit-name>/report?token=<api-token>
+```
+
+The report form lets you choose the date range. `from`/`to` accept Unix
+timestamps or ISO-8601 datetimes; the default is the last 24 hours.
+
 ## Development
 
 ```bash

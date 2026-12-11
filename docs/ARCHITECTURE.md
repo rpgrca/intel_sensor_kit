@@ -62,7 +62,8 @@ Always-on service on a Raspberry Pi, NAS, or mini-PC:
 - enumerates kits for model/firmware and queries IR status on startup,
 - caches state for all kits,
 - exposes a token-protected local REST/SSE API,
-- stores history in SQLite,
+- stores periodic and change-based history in SQLite,
+- serves self-contained HTML history reports,
 - reconnects after network changes.
 
 The agent avoids Android's background-network and broadcast restrictions and

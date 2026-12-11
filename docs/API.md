@@ -70,6 +70,7 @@ the internet.
 | POST | `/kits/{name}/temperature` | Set target temperature |
 | POST | `/kits/{name}/fan` | Set fan speed |
 | GET | `/kits/{name}/history?limit=100` | Recent status snapshots |
+| GET | `/kits/{name}/report?from=&to=` | Self-contained HTML history report |
 | GET | `/kits/{name}/ir` | Last IR unit status |
 | GET | `/events` | Server-Sent Events live stream |
 
@@ -173,15 +174,28 @@ and asks each kit for its IR-unit status. IR status is refreshed every
 `ir_interval` seconds per kit (default `300`). The latest values are included in
 the state response and in `/kits/{name}/ir`.
 
-## History
+## History and reports
 
-The daemon writes one row whenever a kit's status signature changes: mode, fan,
-flags, measured/target temperature, timers, or online state. History is stored
-in SQLite at `db_path`.
+The daemon writes a row whenever a kit's status signature changes: mode, fan,
+flags, measured/target temperature, timers, or online state. It also writes a
+periodic sample every `sample_interval` seconds (default `60`).
 
-History `timestamp` values are Unix time. The `last_seen`, `last_subscribe`, and
-`last_poll` fields in the state response are monotonic scheduling values, not
-Unix timestamps.
+`GET /kits/{name}/report?from=...&to=...` returns a self-contained HTML report
+with:
+
+- measured vs target temperature chart (inline SVG, works offline),
+- on/off bands,
+- min/max/average temperatures,
+- total on/off duration,
+- a sample table and date-range form.
+
+`from` and `to` accept Unix timestamps or ISO-8601 datetimes. The default range
+is the last 24 hours. The browser UI at `/` has a **Report** button; the report
+URL can also carry `?token=` for direct browser access.
+
+History is stored in SQLite at `db_path`. History `timestamp` values are Unix
+time. The `last_seen`, `last_subscribe`, and `last_poll` fields in the state
+response are monotonic scheduling values, not Unix timestamps.
 
 ## Not yet implemented
 

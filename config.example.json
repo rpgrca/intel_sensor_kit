@@ -19,7 +19,8 @@
       "poll_interval": 5.0,
       "subscribe_interval": 120.0,
       "offline_after": 15.0,
-      "ir_interval": 300.0
+      "ir_interval": 300.0,
+      "sample_interval": 60.0
     }
   ]
 }
