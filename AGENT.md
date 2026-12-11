@@ -76,6 +76,30 @@ Network facts from the session:
 - `.10` is configured with codec `50`, sensor `0`.
 - `.6` still needed physical relearn/beep/aim verification at session end.
 
+### IR-unit battery behavior (observed 2026-12-11)
+
+The IR unit uses a **3-cell pack**. Present readings were ~3729–3775 mV
+(~1.24 V per cell), which is normal for 3xNiMH and mid-range for 3xAlkaline.
+Exact chemistry was not confirmed.
+
+Battery-removal test on the downstairs office kit (`.10`):
+
+- Removing the pack caused IR status to report `battery=0` and eventually
+  `RSSI=129`; the IR MAC stayed the same.
+- The base remained **online** and kept reporting HVAC status; only the IR
+  unit was unavailable.
+- Recovery after reinsertion was immediate at the kit.
+- The daemon kept the previous value until its 300 s IR poll; after restart it
+  refreshed immediately. This is the main handling gap.
+- The red/green LED is local to the hardware and not exposed by the protocol.
+
+Implication: `battery=0` / RSSI outside 1–84 means “IR unit offline or battery
+missing.” The current API/UI show it as a raw `0 mV` reading, and the current
+`online` flag describes the base only. A future change should add an
+`ir_present`/`ir_online` flag, faster IR polling, and a configurable low-battery
+threshold. The red-light voltage still needs to be observed to calibrate the
+threshold.
+
 ## Runtime layout
 
 ### Home agent

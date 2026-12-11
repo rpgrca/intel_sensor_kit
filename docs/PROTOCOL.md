@@ -180,6 +180,20 @@ The response is a custom frame with subcommand `92`:
 | 19–20 | Battery, unsigned int16 little-endian (millivolts) |
 | last 6 bytes | IR unit MAC, if the packet is long enough |
 
+Observed HPA-4911 behavior with a 3-cell IR-unit pack:
+
+- Present and healthy: battery ~3729–3775 mV, RSSI ~55–76.
+- Pack removed/unpowered: battery `0`, RSSI `129`; the IR MAC is still reported.
+- The base stays online and keeps reporting HVAC status while the IR unit is
+  missing. `battery=0`/RSSI `129` is therefore a “no IR unit / no signal”
+  sentinel, not a real 0 mV reading.
+- The reference app expects RSSI in the 1–84 range. Treat RSSI values outside
+  that range as invalid/unavailable.
+- The red/green LED is local to the hardware and is not exposed by the
+  protocol. Software can only infer the condition from the IR status response.
+- Recovery is immediate at the kit; how quickly the daemon notices depends on
+  its `ir_interval` (currently 300 s by default).
+
 ## Learning mode and the beep test
 
 There is no separate "positioning mode". The app:
