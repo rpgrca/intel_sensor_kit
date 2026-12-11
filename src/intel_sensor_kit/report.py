@@ -1,0 +1,284 @@
+"""Self-contained HTML history report with an inline SVG chart."""
+
+from __future__ import annotations
+
+import itertools
+from datetime import datetime
+from html import escape
+
+from . import protocol
+from .history import HistoryRecord, HistorySummary
+
+MODE_LABELS = {
+    protocol.MODE_OFF: "off",
+    protocol.MODE_COOL: "cool",
+    protocol.MODE_HEAT: "heat",
+    protocol.MODE_DRY: "dry",
+    protocol.MODE_FAN: "fan",
+    protocol.MODE_AUTO: "auto",
+}
+FAN_LABELS = {
+    protocol.FAN_LOW: "low",
+    protocol.FAN_MEDIUM: "medium",
+    protocol.FAN_HIGH: "high",
+    protocol.FAN_AUTO: "auto",
+}
+
+
+def format_duration(seconds: float) -> str:
+    """Format a duration as M:SS or H:MM:SS."""
+    total = max(0, round(seconds))
+    if total >= 3600:
+        hours, remainder = divmod(total, 3600)
+        minutes, remaining = divmod(remainder, 60)
+        return f"{hours}:{minutes:02d}:{remaining:02d}"
+    minutes, remaining = divmod(total, 60)
+    return f"{minutes}:{remaining:02d}"
+
+
+def _format_summary_duration(seconds: float) -> str:
+    text = format_duration(seconds)
+    parts = text.split(":")
+    if len(parts) == 2:
+        return f"{int(parts[0]):02d}:{parts[1]}"
+    return text
+
+
+def _format_timestamp(timestamp: float) -> str:
+    return datetime.fromtimestamp(timestamp).strftime("%Y-%m-%d %H:%M:%S")
+
+
+def _format_input_timestamp(timestamp: float) -> str:
+    return datetime.fromtimestamp(timestamp).strftime("%Y-%m-%dT%H:%M")
+
+
+def _temp(value: float | None) -> str:
+    return "—" if value is None else f"{value:.1f}"
+
+
+def _mode_label(mode: int) -> str:
+    return MODE_LABELS.get(mode, f"unknown({mode})")
+
+
+def _fan_label(fan: int) -> str:
+    return FAN_LABELS.get(fan, f"unknown({fan})")
+
+
+def _chart_svg(rows: list[HistoryRecord], from_ts: float, to_ts: float) -> str:
+    width = 960
+    height = 320
+    left = 70
+    right = 30
+    top = 20
+    bottom = 50
+    plot_width = width - left - right
+    plot_height = height - top - bottom
+
+    if not rows:
+        return (
+            f'<svg viewBox="0 0 {width} {height}" role="img" '
+            f'aria-label="No data">'
+            f'<rect x="{left}" y="{top}" width="{plot_width}" '
+            f'height="{plot_height}" fill="#fbfdff" stroke="#c9d3df"/>'
+            f'<text x="{width / 2}" y="{height / 2}" text-anchor="middle" '
+            f'font-size="18" fill="#5b6b7a">No data in this range</text>'
+            f"</svg>"
+        )
+
+    start = from_ts
+    end = to_ts
+    if end <= start:
+        start = rows[0].timestamp
+        end = rows[-1].timestamp
+    if end <= start:
+        end = start + 1.0
+
+    values = [
+        row.measured_temperature for row in rows
+    ] + [row.target_temperature for row in rows]
+    low = min(values)
+    high = max(values)
+    if high - low < 1.0:
+        low -= 1.0
+        high += 1.0
+    low -= 1.0
+    high += 1.0
+
+    def x(timestamp: float) -> float:
+        return left + (timestamp - start) / (end - start) * plot_width
+
+    def y(value: float) -> float:
+        return top + (high - value) / (high - low) * plot_height
+
+    parts = [
+        (
+            f'<svg viewBox="0 0 {width} {height}" role="img" '
+            f'aria-label="Measured and target temperature">'
+        ),
+        (
+            f'<rect x="{left}" y="{top}" width="{plot_width}" '
+            f'height="{plot_height}" fill="#fbfdff" stroke="#c9d3df"/>'
+        ),
+    ]
+
+    for current, following in itertools.pairwise(rows):
+        if following.timestamp <= current.timestamp:
+            continue
+        x1 = x(current.timestamp)
+        x2 = x(following.timestamp)
+        fill = "#e7ebf0" if current.mode == protocol.MODE_OFF else "#e1f4e8"
+        parts.append(
+            f'<rect x="{x1:.1f}" y="{top}" width="{max(0.0, x2 - x1):.1f}" '
+            f'height="{plot_height}" fill="{fill}"/>'
+        )
+
+    for index in range(5):
+        value = low + (high - low) * index / 4
+        py = y(value)
+        parts.append(
+            f'<line x1="{left}" y1="{py:.1f}" x2="{left + plot_width}" '
+            f'y2="{py:.1f}" stroke="#e3e8ee"/>'
+        )
+        parts.append(
+            f'<text x="{left - 8}" y="{py + 4:.1f}" text-anchor="end" '
+            f'font-size="11" fill="#5b6b7a">{value:.1f}</text>'
+        )
+
+    for attribute, color in (
+        ("measured_temperature", "#e67e22"),
+        ("target_temperature", "#2f6feb"),
+    ):
+        points = " ".join(
+            f"{x(row.timestamp):.1f},{y(getattr(row, attribute)):.1f}"
+            for row in rows
+        )
+        parts.append(
+            f'<polyline points="{points}" fill="none" stroke="{color}" '
+            f'stroke-width="2.5"/>'
+        )
+        for row in rows:
+            parts.append(
+                f'<circle cx="{x(row.timestamp):.1f}" '
+                f'cy="{y(getattr(row, attribute)):.1f}" r="2.5" '
+                f'fill="{color}"/>'
+            )
+
+    for timestamp in (start, (start + end) / 2, end):
+        parts.append(
+            f'<text x="{x(timestamp):.1f}" y="{height - 18}" '
+            f'text-anchor="middle" font-size="11" fill="#5b6b7a">'
+            f'{datetime.fromtimestamp(timestamp).strftime("%H:%M")}</text>'
+        )
+
+    parts.append(
+        f'<text x="{left}" y="14" font-size="12" fill="#e67e22">Measured</text>'
+    )
+    parts.append(
+        f'<text x="{left + 90}" y="14" font-size="12" fill="#2f6feb">Target</text>'
+    )
+    parts.append("</svg>")
+    return "".join(parts)
+
+
+def render_report(
+    kit_name: str,
+    rows: list[HistoryRecord],
+    summary: HistorySummary,
+    from_ts: float,
+    to_ts: float,
+    *,
+    token: str | None = None,
+) -> str:
+    """Render a standalone HTML report."""
+    title = escape(kit_name)
+    token_input = ""
+    if token is not None:
+        token_input = (
+            f'<input type="hidden" name="token" value="{escape(token, quote=True)}">'
+        )
+
+    mode_summary = ", ".join(
+        f"{_mode_label(mode)}: {count}"
+        for mode, count in sorted(summary.mode_counts.items())
+    ) or "—"
+
+    table_rows = []
+    for row in rows[-200:]:
+        table_rows.append(
+            "<tr>"
+            f"<td>{_format_timestamp(row.timestamp)}</td>"
+            f"<td>{escape(_mode_label(row.mode))}</td>"
+            f"<td>{escape(_fan_label(row.fan))}</td>"
+            f"<td>{row.measured_temperature:.1f}</td>"
+            f"<td>{row.target_temperature:.1f}</td>"
+            f"<td>{'yes' if row.online else 'no'}</td>"
+            "</tr>"
+        )
+    table = ""
+    if table_rows:
+        table = (
+            "<h2>Samples</h2>"
+            "<table><thead><tr><th>Time</th><th>Mode</th><th>Fan</th>"
+            "<th>Measured °C</th><th>Target °C</th><th>Online</th></tr></thead>"
+            f"<tbody>{''.join(table_rows)}</tbody></table>"
+        )
+        if len(rows) > 200:
+            table += f"<p class=\"note\">Showing the last 200 of {len(rows)} samples.</p>"
+
+    chart = _chart_svg(rows, from_ts, to_ts)
+
+    return f"""<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{title} temperature report</title>
+<style>
+  :root {{ color-scheme: light; }}
+  body {{ font-family: system-ui, sans-serif; margin: 0; background: #f4f7fa; color: #1f2a36; }}
+  header {{ background: #ffffff; border-bottom: 1px solid #dbe3ec; padding: 1rem 1.5rem; }}
+  h1 {{ margin: 0; font-size: 1.35rem; }}
+  h2 {{ margin: 1.5rem 0 .6rem; font-size: 1.05rem; }}
+  main {{ max-width: 1040px; margin: 0 auto; padding: 1rem 1.5rem 3rem; }}
+  .toolbar {{ display: flex; flex-wrap: wrap; gap: .6rem; align-items: end; margin: 1rem 0; }}
+  .toolbar label {{ display: flex; flex-direction: column; gap: .2rem; font-size: .8rem; color: #5b6b7a; }}
+  input, button {{ font: inherit; padding: .42rem .55rem; border: 1px solid #b9c6d4; border-radius: .4rem; background: white; }}
+  button {{ cursor: pointer; background: #1f6feb; border-color: #1f6feb; color: white; }}
+  .summary {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: .7rem; margin: 1rem 0; }}
+  .summary div {{ background: white; border: 1px solid #dbe3ec; border-radius: .6rem; padding: .7rem .8rem; }}
+  .summary span {{ display: block; color: #5b6b7a; font-size: .78rem; }}
+  .summary b {{ display: block; margin-top: .2rem; font-size: 1.05rem; }}
+  .chart {{ background: white; border: 1px solid #dbe3ec; border-radius: .6rem; padding: .5rem; overflow-x: auto; }}
+  table {{ width: 100%; border-collapse: collapse; background: white; font-size: .85rem; }}
+  th, td {{ text-align: left; padding: .4rem .55rem; border-bottom: 1px solid #e5ebf2; }}
+  th {{ color: #5b6b7a; font-weight: 600; }}
+  .note {{ color: #5b6b7a; font-size: .8rem; }}
+  footer {{ margin-top: 2rem; color: #8a9aaa; font-size: .78rem; }}
+</style>
+</head>
+<body>
+<header><h1>{title} temperature report</h1></header>
+<main>
+  <form class="toolbar" method="get" action="/kits/{escape(kit_name, quote=True)}/report">
+    {token_input}
+    <label>From <input type="datetime-local" name="from" value="{_format_input_timestamp(from_ts)}"></label>
+    <label>To <input type="datetime-local" name="to" value="{_format_input_timestamp(to_ts)}"></label>
+    <button type="submit">Update report</button>
+  </form>
+
+  <div class="summary">
+    <div><span>Samples</span><b>{summary.count}</b></div>
+    <div><span>Measured min / avg / max</span><b>{_temp(summary.min_measured)} / {_temp(summary.avg_measured)} / {_temp(summary.max_measured)} °C</b></div>
+    <div><span>Target min / avg / max</span><b>{_temp(summary.min_target)} / {_temp(summary.avg_target)} / {_temp(summary.max_target)} °C</b></div>
+    <div><span>On time</span><b>{_format_summary_duration(summary.on_seconds)}</b></div>
+    <div><span>Off time</span><b>{_format_summary_duration(summary.off_seconds)}</b></div>
+    <div><span>Modes</span><b>{escape(mode_summary)}</b></div>
+  </div>
+
+  <div class="chart">{chart}</div>
+  {table}
+  <footer>Generated locally by intel_sensor_kit. Temperature history is stored on the home agent.</footer>
+</main>
+</body>
+</html>
+"""
