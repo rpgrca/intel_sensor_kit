@@ -175,6 +175,32 @@ http://127.0.0.1:8787/kits/<kit-name>/report?token=<api-token>
 The report form lets you choose the date range. `from`/`to` accept Unix
 timestamps or ISO-8601 datetimes; the default is the last 24 hours.
 
+## Android app
+
+The `android/` directory contains a Kotlin + Jetpack Compose app that talks to
+the daemon over the local REST/SSE API. It shows live status for every kit,
+lets you turn units on/off, change mode, fan, and target temperature, and opens
+the HTML report in the phone browser.
+
+Build and test it with the included Gradle wrapper:
+
+```bash
+cd android
+export JAVA_HOME=/path/to/jdk-17   # Android Studio's bundled JBR works
+./gradlew testDebugUnitTest assembleDebug
+```
+
+The debug APK is written to `android/app/build/outputs/apk/debug/`.
+
+- **Emulator:** the daemon URL is `http://10.0.2.2:8787`; start the daemon on
+  the host first.
+- **Physical phone:** set the daemon `http.host` to `0.0.0.0`, use the
+  computer's LAN address (for example `http://192.168.100.7:8787`), and enter
+  the same API token in the app settings.
+
+Cleartext HTTP is allowed for local daemon access. Do not expose the daemon to
+the internet without HTTPS or a reverse proxy.
+
 ## Development
 
 ```bash
