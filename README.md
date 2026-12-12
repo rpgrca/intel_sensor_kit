@@ -265,6 +265,35 @@ and analyse/disassemble a firmware image. Flashing and configuration changes
 require `--yes`; see [docs/FIRMWARE.md](docs/FIRMWARE.md) for the full
 procedure and safety notes.
 
+### HF-LPB100 AT commands
+
+The base exposes an ASCII AT interface on **UDP 48899**. The framing is strict:
+
+```text
+HF-A11ASSISTHREAD        (no CR/LF)
++ok                      (lowercase, silent, no CR/LF)
+AT+COMMAND\r             (uppercase, single CR only)
+```
+
+All three steps must use the **same UDP source socket**. The AT mode window is
+short, and UDP replies can arrive late, be missed, or be affected by other
+commands. Key commands:
+
+| Command | Purpose |
+| --- | --- |
+| `AT+H` | List the commands enabled in this build |
+| `AT+VER` | Read the firmware version |
+| `AT+WEBU` | Read the `iweb.html` login |
+| `AT+WEBU=user,pass` | Set the login; verify and reboot with `AT+Z` |
+| `AT+Z` | Reboot the Wi-Fi module |
+| `AT+WMODE`, `AT+WSCAN`, `AT+WSSSID`, `AT+WSKEY` | Wi-Fi station settings |
+| `AT+WAP`, `AT+WAKEY`, `AT+LANN` | AP settings |
+| `AT+UPURL`, `AT+UPFILE` | OTA URL and filename |
+| `AT+RELD` | Factory-reset module settings — destructive |
+
+See [docs/COMMAND.md](docs/COMMAND.md) for the full command catalog, error
+codes, and framing notes.
+
 ## Android app
 
 The `android/` directory contains a Kotlin + Jetpack Compose app that talks to
@@ -346,6 +375,7 @@ Session handoff notes, runtime parameters, and restore steps are in
 - [Protocol reference](docs/PROTOCOL.md)
 - [Architecture](docs/ARCHITECTURE.md)
 - [Firmware and recovery tools](docs/FIRMWARE.md)
+- [HPA-4911 AT command reference](docs/COMMAND.md)
 
 ## Safety and security
 

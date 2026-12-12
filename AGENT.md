@@ -271,6 +271,41 @@ Observed on the local units:
   applied; verify with another `AT+WEBU` and reboot with `AT+Z`. `AT+WEBVER`
   was not enabled.
 
+### AT command reference
+
+The full catalog is in `docs/COMMAND.md` (sanitized: no device MAC or
+credentials). The essentials:
+
+```text
+HF-A11ASSISTHREAD        # discovery, no CR/LF
++ok                      # lowercase, silent, no CR/LF, same UDP socket
+AT+COMMAND\r             # uppercase, single CR only
+```
+
+| Area | Commands |
+| --- | --- |
+| System | `AT+H`, `AT+VER`, `AT+WEBU`, `AT+WEBU=user,pass`, `AT+Z`, `AT+ENTM`, `AT+RELD` |
+| STA Wi-Fi | `AT+WMODE`, `AT+WSCAN`, `AT+WSSSID`, `AT+WSKEY`, `AT+WSLK`, `AT+WANN` |
+| AP | `AT+WAP`, `AT+WAKEY`, `AT+LANN` |
+| Sockets/OTA | `AT+NETP`, `AT+SOCKB`, `AT+UPURL`, `AT+UPFILE` |
+
+Error codes: `+ERR=-1` bad format/expired AT mode; `-2` unsupported; `-3` bad
+parameter; `-4` not permitted in the current mode. Common causes of `-1`:
+missing CR, LF/CRLF, lowercase `at+`, trailing space, or sending too late after
+`+ok`. `AT+RELD` can erase the Solidmation socket configuration; avoid it.
+
+Field notes:
+
+- Use one UDP source socket; the AT window is short.
+- UDP replies can be late, missed, or mixed with other commands. Do not assume
+  a strict request/reply pairing.
+- Set the web login with `AT+WEBU=user,pass`, verify with `AT+WEBU`, then
+  `AT+Z` to reboot (`+ERR=-1` can occur even when the set applied).
+- The Android AT console auto-fills `+ok=user,pass` replies and italicizes
+  synthetic `// ...` comments. It does not record the web password.
+- AP mode may expose `/iweb.html` without Basic auth on some revisions; do not
+  leave the AP open.
+
 ## Android app
 
 Location: `android/`  

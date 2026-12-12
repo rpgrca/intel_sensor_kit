@@ -112,11 +112,12 @@ AT+WEBU=user,pass\r      # set, then AT+Z\r to reboot
 ```
 
 The command timeout is short; all packets must use the same UDP source socket.
-On the tested HPA-4911, `AT+WEBU` query returned the login successfully. Some
-`AT+WEBU=...` attempts returned `+ERR=-1` even when the change applied, so verify
-with a follow-up `AT+WEBU` and reboot with `AT+Z`. `AT+H` and `AT+VER` can verify
-which commands the build exposes. Do not use `AT+RELD` casually; it may erase the
-Solidmation socket configuration.
+A full catalog is in [COMMAND.md](COMMAND.md). On the tested HPA-4911,
+`AT+WEBU` query returned the login successfully. Some `AT+WEBU=...` attempts
+returned `+ERR=-1` even when the change applied, so verify with a follow-up
+`AT+WEBU` and reboot with `AT+Z`. `AT+H` and `AT+VER` can verify which commands
+the build exposes. Do not use `AT+RELD` casually; it may erase the Solidmation
+socket configuration.
 
 ## 2. Firmware download, flash, and rollback
 
