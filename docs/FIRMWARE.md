@@ -21,27 +21,60 @@ If the package is installed editable, the same commands are available as:
 
 ## Android app
 
-The Android app has a **Base** action with the same recovery operations for a
-phone that is connected directly to the base AP:
+The Android app has a **Base** action with two tabs for a phone that is
+connected directly to the base AP:
 
-- **Retrieve** / **Set on base** use `AT+WEBU` over UDP 48899, with an editable
-  AT port.
-- **Reset default** requests `admin/admin`.
-- **AT console** sends arbitrary commands with UDP/TCP, CR/CRLF/none, and an
-  optional broadcast target. The app automatically performs the short
-  `HF-A11ASSISTHREAD` → silent `+ok` handshake on the same UDP socket before an
-  `AT+...` command. Because it is UDP, replies can arrive late, be missed, or be
-  affected by other commands; the console shows each reply as observed.
+- **Wi-Fi setup** discovers the base MAC, scans 2.4 GHz networks (binary join
+  subcommand 5), and sends the binary join subcommand 3 with the
+  SSID/security/encryption/password. It waits for the MCU's 17-byte `0x80`
+  acknowledgement. This is the step that finishes provisioning; `AT+WSSSID` /
+  `AT+WSKEY` / `AT+WMODE` only configure the Wi-Fi module and can leave the
+  base in AP or AP+STA with the setup AP and green blink still active. After a
+  successful join the AP disappears, so reconnect the phone to the home Wi-Fi.
+  The same tab also works against the base's LAN address (for example
+  `192.168.100.10`) once it is on the home network.
+- **Advanced → Retrieve / Set on base** use `AT+WEBU` over UDP 48899, with an
+  editable AT port.
+- **Advanced → Reset default** requests `admin/admin`.
+- **Advanced → AT console** sends arbitrary commands with UDP/TCP,
+  CR/CRLF/none, and an optional broadcast target. Broadcast is off by default;
+  turn it on only when you intentionally want every base to answer. The app
+  performs the short `HF-A11ASSISTHREAD` → `+ok` handshake on the same UDP
+  socket and **reads and discards the `+ok` reply** (often `+ERR=-1` on this
+  firmware) so it cannot shift the next command's response. `AT+H` is collected
+  until quiet. Because it is UDP, replies can still arrive late, be missed, or
+  be affected by other commands; the console shows each reply as observed.
   Synthetic comments are shown as italic `// ...` lines. `AT+WEBU` query worked
   on the tested unit; `AT+WEBU=` changes are followed by a query to verify, then
-  `AT+Z` to reboot. `AT+H` and `AT+VER` are useful probes.
-- **Open iweb.html** uses an in-app WebView with HTTP Basic auth.
-- **Download official** fetches `HPA-4911-WEB.bin`; **Choose .bin** loads a
-  local image; **Flash firmware** uploads it to `/data_success.html`.
+  `AT+Z` to reboot.
+- **Advanced → Open iweb.html** uses an in-app WebView with HTTP Basic auth.
+- **Advanced → Download official** fetches `HPA-4911-WEB.bin`; **Choose .bin**
+  loads a local image; **Flash firmware** uploads it to `/data_success.html`.
 
 The daemon connection is not used by these tools. The phone must be on the
-base's AP network, and the same warning applies: verify the image and do not
-interrupt power.
+base's AP network for AP-mode recovery (the Wi-Fi tab and AT console also work
+over the base's LAN address). The same warning applies: verify the image and
+do not interrupt power.
+
+## AT command client
+
+The same discovery → `+ok` → command sequence is available from Python:
+
+```bash
+.venv/bin/python -m intel_sensor_kit.firmware at \
+  --host 10.10.100.254 AT+WMODE
+.venv/bin/python -m intel_sensor_kit.firmware at \
+  --host 192.168.100.10 --collect-all --timeout 4 AT+H
+```
+
+`POST /kits/{name}/at` exposes it through the daemon API with Swagger
+examples. The client discards the `+ok` reply (often `+ERR=-1`), filters
+replies by source, and collects `AT+H`/`AT+WSCAN` until quiet.
+
+Golden command/reply fixtures are in `tests/golden/hf_lpb100_at.json`;
+`tests/test_at_golden.py` replays them and checks the fixture is sanitized.
+See `docs/COMMAND.md` section 8 for the commands that were actually verified
+against the unit.
 
 ## 1. Access `iweb.html`
 

@@ -16,16 +16,29 @@ BGH/Solidmation Smart Control Kit (HPA-4911) ecosystem:
   with browser-local times, drag-to-zoom, and quick time ranges.
 - Firmware/recovery toolkit for the base: `iweb.html`, HF-LPB100 web login,
   official image download/flash, cloud-IP redirection, capture, analyse.
+- Python/daemon AT client (`intel_sensor_kit.at`): discovery -> `+ok` ->
+  command, handshake-reply discard, source filtering, multi-datagram
+  collection, and redaction; exposed as `POST /kits/{name}/at` and
+  `firmware at`.
+- Golden AT command/reply fixtures and replay tests in `tests/golden/` and
+  `tests/test_at_golden.py`.
 - Kotlin + Jetpack Compose Android app that controls kits and opens reports.
-- Android **Base tools** screen: `AT+WEBU` retrieve/set, a free-form AT console
-  (UDP/TCP, CR/CRLF/none, broadcast, `HF-A11ASSISTHREAD`), in-app `iweb.html`
-  with Basic auth, firmware download/select/flash over the base AP.
+- Android **Base tools** screen with two tabs. **Wi-Fi setup** discovers the
+  base MAC, scans networks (join subcommand 5), and sends join subcommand 3
+  (SSID + security 3/WPA2 + encryption 4/AES + key), waiting for the 17-byte
+  `0x80` ACK; this is the MCU-level provisioning step. **Advanced** has
+  `AT+WEBU` retrieve/set, a free-form AT console (UDP/TCP, CR/CRLF/none,
+  `+ok` reply discarded, `AT+H` collected until quiet, broadcast off by
+  default), in-app `iweb.html` with Basic auth, and firmware
+  download/select/flash over the base AP.
 - No Home Assistant and no vendor cloud dependency.
 
 At the end of this session:
 
-- Python test suite: **346 passed, 76 subtests, 96% coverage**, `ruff` clean.
-- Android JVM tests: **33 passed**; debug APK built and installed on the phone.
+- Python test suite: **367 passed, 97 subtests**, `ruff` clean. Coverage is
+  high in the core daemon modules; the large `firmware.py` CLI is the main
+  uncovered surface.
+- Android JVM tests: **41 passed**; debug APK built and installed on the phone.
 - Daemon runs as a systemd user service with lingering enabled.
 - SQLite history lives outside the repository.
 - Android app is live over the home LAN and the report page works on the phone.
@@ -230,6 +243,7 @@ With the daemon running:
 - History: `GET /kits/{name}/history?limit=100`
 - Report: `GET /kits/{name}/report?from=&to=`
 - Resync: `POST /kits/{name}/resync` (subscribe + enumerate + poll)
+- AT: `POST /kits/{name}/at` (advanced HF-LPB100 command, Swagger examples)
 - SSE: `GET /events`
 - OpenAPI: `GET /openapi.json`; Swagger UI: `GET /docs`
 
@@ -272,11 +286,31 @@ Observed on the local units:
   flash dump needs the NOR flash removed/read externally.
 - 2026-12-12: phone on base AP `10.10.100.150`; base `10.10.100.254`; LAN
   `iweb.html` 401 with the old guesses. The AT console handshake
-  (`HF-A11ASSISTHREAD` → silent `+ok` → `AT+...\r`, same UDP socket) worked;
+  (`HF-A11ASSISTHREAD` → `+ok` → `AT+...\r`, same UDP socket) worked. The
+  `+ok` reply is often `+ERR=-1` on this firmware; read and discard it or it
+  becomes the next command's reply and shifts every later response.
   `AT+WEBU` returned the web login (use it in Base tools/WebView, not recorded
   here). Some `AT+WEBU=...` attempts returned `+ERR=-1` even when the change
   applied; verify with another `AT+WEBU` and reboot with `AT+Z`. `AT+WEBVER`
   was not enabled.
+- 2026-12-12 (later): `downstairs-office` stayed in AP/AP+STA with a green
+  blink after `AT+WSSSID`/`AT+WSKEY`/`AT+WMODE=STA` + `AT+Z`, even though it
+  was reachable on the LAN at its DHCP address and `AT+PING=8.8.8.8` returned
+  `+ok=Success`. `AT+WMODE` reported AP, `AT+WSLK` Disconnected, and
+  `AT+WSCAN` (STA-only) returned nothing, while a healthy base's `AT+WSCAN`
+  saw the downstairs setup AP. The missing step was the MCU's binary join
+  (command 161/subcommand 3): with the stored SSID/key and security 3,
+  encryption 4, it returned the 17-byte `0x80` ACK; then `AT+WMODE` became
+  STA, `AT+WSLK` showed the home SSID, the setup AP disappeared, and the
+  blink stopped. The join reset the AC state to off; Resync restored it.
+  The official app's cloud registration/verification is separate and cannot
+  complete while `54.94.173.66` is unreachable; it is not needed for the join.
+- 2026-12-12 (AT verification): the AT client and `POST /kits/{name}/at` were
+  run against the downstairs unit after the join. `AT+WMODE` returned
+  `+ok=STA`, the `+ok` handshake reply `+ERR=-1` was discarded, `AT+H`
+  collected 61 replies, and `AT+WSKEY` was redacted. The verified command list
+  and sanitized replies are in `docs/COMMAND.md` section 8 and
+  `tests/golden/hf_lpb100_at.json`; `tests/test_at_golden.py` replays them.
 
 ### AT command reference
 
@@ -292,7 +326,8 @@ AT+COMMAND\r             # uppercase, single CR only
 | Area | Commands |
 | --- | --- |
 | System | `AT+H`, `AT+VER`, `AT+WEBU`, `AT+WEBU=user,pass`, `AT+Z`, `AT+ENTM`, `AT+RELD` |
-| STA Wi-Fi | `AT+WMODE`, `AT+WSCAN`, `AT+WSSSID`, `AT+WSKEY`, `AT+WSLK`, `AT+WANN` |
+| STA Wi-Fi | `AT+WMODE`, `AT+WSCAN`, `AT+WSSSID`, `AT+WSKEY`, `AT+WSLK`, `AT+WSLQ`, `AT+WANN`, `AT+PING` |
+| Module mode | `AT+MDCH`, `AT+SMTLKST`, `AT+WALKIND` |
 | AP | `AT+WAP`, `AT+WAKEY`, `AT+LANN` |
 | Sockets/OTA | `AT+NETP`, `AT+SOCKB`, `AT+UPURL`, `AT+UPFILE` |
 
@@ -300,6 +335,24 @@ Error codes: `+ERR=-1` bad format/expired AT mode; `-2` unsupported; `-3` bad
 parameter; `-4` not permitted in the current mode. Common causes of `-1`:
 missing CR, LF/CRLF, lowercase `at+`, trailing space, or sending too late after
 `+ok`. `AT+RELD` can erase the Solidmation socket configuration; avoid it.
+
+The same session is implemented in `src/intel_sensor_kit/at.py`:
+
+```bash
+.venv/bin/python -m intel_sensor_kit.firmware at --host <base> AT+WMODE
+.venv/bin/python -m intel_sensor_kit.firmware at --host <base> \
+  --collect-all --timeout 4 AT+H
+```
+
+The daemon exposes it as `POST /kits/{name}/at` with Swagger examples. It
+discards the `+ok` reply, filters replies by source, and collects
+`AT+H`/`AT+WSCAN` until quiet. `AT+WSKEY` and `AT+WEBU` replies are redacted by
+default.
+
+Golden fixtures live in `tests/golden/hf_lpb100_at.json` and are replayed by
+`tests/test_at_golden.py`. The fixture is sanitized (`<MAC>`, `<KEY>`, etc.) and
+records the commands actually exercised against the unit; see
+`docs/COMMAND.md` section 8.
 
 Field notes:
 
@@ -362,7 +415,7 @@ cd ~/src/intel_sensor_kit
 .venv/bin/python -m ruff check src tests
 ```
 
-- 346 tests, 76 subtests, 96% coverage at session end.
+- 367 tests, 97 subtests at session end.
 - Mutation baseline (last full run, before the startup edge-case batch): 4,178
   mutants, 3,315 killed, 837 survived, 4 timeouts, 22 skipped (~79.8%).
 - mutmut configuration is in `setup.cfg`; `requirements.txt` installs mutmut.

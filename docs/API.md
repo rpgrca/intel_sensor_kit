@@ -67,6 +67,7 @@ the internet.
 | POST | `/kits/{name}/on` | Turn on in cool mode |
 | POST | `/kits/{name}/off` | Turn off |
 | POST | `/kits/{name}/resync` | Send subscribe, enumerate, and poll packets |
+| POST | `/kits/{name}/at` | Advanced: send one HF-LPB100 AT command |
 | POST | `/kits/{name}/mode` | Set mode/fan/flags/temperature |
 | POST | `/kits/{name}/temperature` | Set target temperature |
 | POST | `/kits/{name}/fan` | Set fan speed |
@@ -211,6 +212,81 @@ enumeration, and status poll to one base. The response reports each packet:
 It returns `500` if none of the packets could be sent and `404` for an unknown
 kit. Resync cannot wake a base that is powered off or unreachable; fix the
 network/power first.
+
+## AT commands
+
+`POST /kits/{name}/at` is an advanced/recovery endpoint. It sends
+`HF-A11ASSISTHREAD`, then `+ok`, then one AT command on a single UDP socket to
+the kit's configured host (port 48899). The `+ok` reply (often `+ERR=-1` on
+HPA-4911 firmware) is read and discarded so it cannot shift the command reply.
+`AT+H` and `AT+WSCAN` default to `collect_all=true` because they span many
+datagrams.
+
+```bash
+curl -s -X POST \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"command":"AT+WMODE"}' \
+  http://127.0.0.1:8787/kits/downstairs-office/at
+```
+
+```json
+{
+  "ok": true,
+  "kit": "downstairs-office",
+  "host": "192.168.100.10",
+  "command": "AT+WMODE",
+  "wire": "AT+WMODE\r",
+  "handshake": ["+ERR=-1"],
+  "replies": [
+    {
+      "source": "192.168.100.10",
+      "text": "+ok=STA",
+      "hex": "2b6f6b3d5354410d0a0d0a"
+    }
+  ],
+  "text": "+ok=STA",
+  "redacted": false
+}
+```
+
+List every enabled command (about 61 datagrams):
+
+```bash
+curl -s -X POST \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"command":"AT+H","collect_all":true,"timeout":4}' \
+  http://127.0.0.1:8787/kits/downstairs-office/at
+```
+
+Request fields:
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `command` | required | One AT command, without CR/LF |
+| `terminator` | `CR` | `CR`, `CRLF`, or `NONE` (use `NONE` only for discovery/+ok) |
+| `collect_all` | auto | Read until quiet; auto for `AT+H` and `AT+WSCAN` |
+| `handshake` | `true` | Send `+ok` and discard its reply first |
+| `redact` | `true` | Mask `AT+WSKEY` keys and `AT+WEBU` logins |
+| `timeout` | `1.5` | Seconds to wait for the reply (0.1-10) |
+
+`AT+WSKEY` and `AT+WEBU` replies are redacted by default. Set `redact:false`
+only for local debugging; the key/login is then in the response and may appear
+in logs. The daemon host must be able to reach the base's LAN address or AP
+address. Timeouts return `504`; malformed commands return `400`.
+
+The Swagger page at `/docs` includes `AT+WMODE`, `AT+H`, `AT+WSCAN`,
+`AT+PING`, and redacted `AT+WSKEY` examples. The same client is available on
+the command line:
+
+```bash
+.venv/bin/python -m intel_sensor_kit.firmware at \
+  --host 192.168.100.10 AT+WMODE
+```
+
+Golden command/reply fixtures live in `tests/golden/hf_lpb100_at.json` and are
+replayed by `tests/test_at_golden.py`.
 
 ## IR unit setup
 

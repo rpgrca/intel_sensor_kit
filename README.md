@@ -221,6 +221,11 @@ The raw OpenAPI document is at:
 http://127.0.0.1:8787/openapi.json
 ```
 
+The spec includes `POST /kits/{name}/at` with request/response examples for
+`AT+WMODE`, `AT+H`, `AT+WSCAN`, `AT+PING`, and redacted `AT+WSKEY`. It is an
+advanced recovery endpoint; the daemon host must be able to reach the base on
+its LAN or AP address.
+
 Click **Authorize** in Swagger UI and enter the API token for protected
 endpoints. The page loads Swagger UI from the unpkg CDN, so it needs internet
 access. If you are offline, use the built-in `/` page or `docs/API.md`.
@@ -263,10 +268,11 @@ The separate firmware toolkit is for the base/Wi-Fi unit, not the IR blaster:
 .venv/bin/python -m intel_sensor_kit.firmware --help
 ```
 
-It can open `iweb.html`, query/reset the HF-LPB100 web login in AP mode, list
-and download official Solidmation firmware, flash a guarded image with a dry
-run, read/redirect the cloud notification IP, capture redirected UDP traffic,
-and analyse/disassemble a firmware image. Flashing and configuration changes
+It can open `iweb.html`, query/reset the HF-LPB100 web login in AP mode, send
+arbitrary AT commands (`firmware at`), list and download official Solidmation
+firmware, flash a guarded image with a dry run, read/redirect the cloud
+notification IP, capture redirected UDP traffic, and analyse/disassemble a
+firmware image. Flashing and configuration changes
 require `--yes`; see [docs/FIRMWARE.md](docs/FIRMWARE.md) for the full
 procedure and safety notes.
 
@@ -299,6 +305,19 @@ commands. Key commands:
 See [docs/COMMAND.md](docs/COMMAND.md) for the full command catalog, error
 codes, and framing notes.
 
+From Python, use the same session logic:
+
+```bash
+.venv/bin/python -m intel_sensor_kit.firmware at \
+  --host 192.168.100.10 AT+WMODE
+.venv/bin/python -m intel_sensor_kit.firmware at \
+  --host 192.168.100.10 --collect-all --timeout 4 AT+H
+```
+
+The daemon exposes it as `POST /kits/{name}/at` (see `docs/API.md`).
+Sanitized golden command/reply fixtures and replay tests live in
+`tests/golden/hf_lpb100_at.json` and `tests/test_at_golden.py`.
+
 ## Android app
 
 The `android/` directory contains a Kotlin + Jetpack Compose app that talks to
@@ -321,13 +340,21 @@ The debug APK is written to `android/app/build/outputs/apk/debug/`.
 - **Physical phone:** set the daemon `http.host` to `0.0.0.0`, use the
   computer's LAN address (for example `http://192.168.100.7:8787`), and enter
   the same API token in the app settings.
-- **Base tools:** the **Base** action opens direct base-AP tools. It can
-  retrieve/set the HF-LPB100 web login over `AT+WEBU` UDP 48899, send arbitrary
-  AT commands from an AT console (UDP/TCP, CR/CRLF/none, broadcast,
-  `HF-A11ASSISTHREAD` → silent `+ok` handshake), open `iweb.html` with HTTP
-  Basic auth in an in-app WebView, and download, select, or flash
-  `HPA-4911-WEB.bin`. The phone must be on the base AP; the daemon connection
-  is not used for these actions.
+- **Base tools:** the **Base** action opens direct base-AP tools with two tabs.
+  - **Wi-Fi setup:** discovers the base MAC, scans 2.4 GHz networks (binary
+    join subcommand 5), and sends the binary join subcommand 3 with the
+    SSID/security/encryption/password. It waits for the MCU's 17-byte `0x80`
+    acknowledgement. This is the step that finishes provisioning;
+    `AT+WSSSID`/`AT+WSKEY` only configure the Wi-Fi module. After a successful
+    join the setup AP disappears, so reconnect the phone to the home Wi-Fi.
+  - **Advanced:** the `AT+WEBU` web-login tools, a free-form AT console
+    (UDP/TCP, CR/CRLF/none, `HF-A11ASSISTHREAD` → `+ok` handshake), an
+    `iweb.html` WebView with Basic auth, and firmware download/select/flash.
+    Broadcast is off by default, the `+ok` handshake reply is read and
+    discarded, and `AT+H` is collected until quiet.
+  The phone must be on the base AP for AP-mode recovery; the daemon connection
+  is not used for these actions. The same Wi-Fi tab also works against the
+  base's LAN address once it is on the home network.
 - **Resync:** each kit card has a **Resync** button that asks the daemon to send
   subscribe, enumerate, and poll packets to that base.
 

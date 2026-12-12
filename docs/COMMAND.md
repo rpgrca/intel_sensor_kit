@@ -113,7 +113,55 @@ AT+Z\r
 | `AT+UPURL\r` | Query OTA HTTP URL | `+ok=<url>` |
 | `AT+UPFILE\r` | Query OTA firmware filename | `+ok=<filename>` |
 
-## 6. Field notes from HPA-4911 testing
+## 6. Binary Wi-Fi provisioning (UDP 20910)
+
+The AT commands in section 5 configure the HF-LPB100 Wi-Fi module. The main
+MCU has a separate binary protocol and owns the provisioning/AP state. If
+`AT+WSSSID` / `AT+WSKEY` / `AT+WMODE=STA` + `AT+Z` leaves the base in AP or
+AP+STA with the setup AP still up, the MCU never received the join.
+
+### Join request (command 161, subcommand 3)
+
+Send to `<base>:20910`:
+
+| Offset | Size | Field |
+| --- | --- | --- |
+| 0 | 1 | Protocol version `0x00` |
+| 1 | 6 | Source MAC, zeros from a phone/PC |
+| 7 | 6 | Destination MAC (the base MAC from discovery) |
+| 13 | 1 | Sequence number (echoed in the ACK) |
+| 14 | 1 | Source endpoint `0x00` |
+| 15 | 1 | Destination endpoint `0x00` |
+| 16 | 1 | Command `0xA1` (161) |
+| 17 | 1 | Subcommand `0x03` (join) |
+| 18 | 33 | SSID, UTF-8, null-padded |
+| 51 | 1 | Security: `0` open, `3` WPA2 |
+| 52 | 1 | Encryption: `0` none, `3` TKIP, `4` AES |
+| 53 | 33 | Password, UTF-8, null-padded |
+
+Total 86 bytes. Subcommand 5 (scan) reports the same security/encryption
+codes; for a WPA2/AES network use `3,4`.
+
+The MCU replies with a 17-byte ACK: `byte 13` = sequence, `byte 16` = `0x80`.
+The ACK is local; no cloud response is involved. The join reboots the Wi-Fi
+module and resets the AC state, so the setup AP disappears and the phone must
+reconnect to the home Wi-Fi.
+
+### Scan request (command 161, subcommand 5)
+
+17-byte header (command 161) + `0x05`. Each visible network is a 54-byte
+datagram: header (17) + subcommand `0x06` + SSID (32) + security (1) +
+encryption (1) + RSSI (1). The scan ends with the same 17-byte `0x80` ACK.
+
+### Tools
+
+- Android **Base → Wi-Fi setup** tab: scan, select, join, ACK display.
+- `hpa4911_config.py --ip <base> join <ssid> <password> --security 3 --encryption 4`
+- The legacy official app uses the same subcommands. Its later "store on
+  cloud" step is account registration/remote-access verification, not
+  credential validation.
+
+## 7. Field notes from HPA-4911 testing
 
 - Latest published base image: `HPA-4911-WEB.bin`, version `1.0.0.17`.
 - The tested unit's cloud notification IP was `54.94.173.66`; it can be read or
@@ -132,3 +180,52 @@ AT+Z\r
   revisions. Do not leave the base AP exposed longer than necessary.
 - `AT+RELD` is destructive to the module configuration; avoid it unless a full
   reconfiguration is intended.
+- The module can be in AP+STA while the MCU is unprovisioned: `AT+WMODE`
+  reports AP, `AT+WSLK` reports Disconnected, but the base is reachable on the
+  LAN and `AT+PING=8.8.8.8` returns `+ok=Success`. `AT+WSCAN` returns nothing
+  in AP mode, while a healthy STA base's `AT+WSCAN` sees the setup AP. This is
+  not a cloud problem; send the binary join (section 6).
+- The legacy cloud notification IP `54.94.173.66` was unreachable from the LAN
+  during testing (no ICMP, TCP 80/8899 closed). The official app's
+  `StoreOnCloud` / `GetDeviceVersion` phase cannot complete, but local join and
+  UDP control are unaffected.
+
+## 8. Verification status and golden tests
+
+The commands actually exercised against the unit are recorded in
+`tests/golden/hf_lpb100_at.json`. Each exchange stores the wire command (for
+example `AT+WMODE\r`), the sanitized reply datagrams, and a `status`
+(`verified`, or documented-only). `tests/test_at_golden.py` replays the fixture
+through `GoldenAtTransport`; the daemon endpoint `POST /kits/{name}/at` and the
+CLI use the same `UdpAtTransport`.
+
+Verified against the unit on 2026-12-12:
+
+```text
+HF-A11ASSISTHREAD, +ok (+ERR=-1 artifact)
+AT+WMODE, AT+WSLK, AT+WSLQ, AT+WANN, AT+WAP, AT+WAKEY, AT+LANN
+AT+NETP, AT+SOCKB, AT+TCPLK, AT+WSDNS, AT+TCPTO
+AT+MDCH, AT+SMTLKST, AT+WALKIND, AT+NTPSER
+AT+LVER, AT+PING=8.8.8.8, AT+PING=54.94.173.66 (timeout)
+AT+WSSSID, AT+WSKEY (redacted), AT+WEBSWITCH, AT+H, AT+WSCAN
+```
+
+Documented from `AT+H` but not exercised: `AT+ASWD`, `AT+E`, `AT+MSLP`,
+`AT+TCPDIS`, `AT+RECV`, `AT+SEND`, `AT+WEBVER`, `AT+WADMN`, `AT+PLANG`,
+`AT+UPST`, `AT+UPWEB`, `AT+UPCFG`, `AT+UPAUTO`, `AT+LOGSW`, `AT+LOGPORT`,
+`AT+TCPLKB`, `AT+TCPTOB`, `AT+TCPDISB`, `AT+RCVB`, `AT+SNDB`, `AT+SLPEN`,
+`AT+RLDEN`, `AT+UART`, `AT+UDPLCPT`, `AT+NDBGL`, `AT+WPSBTNEN`, `AT+WADHCP`,
+`AT+WIFI=UP/DOWN`, `AT+SMD5`, `AT+MID`, `AT+VER`, `AT+Z`, `AT+ENTM`.
+`AT+RELD` is destructive and was not run.
+
+Run the client against the base:
+
+```bash
+.venv/bin/python -m intel_sensor_kit.firmware at --host 192.168.100.10 AT+WMODE
+.venv/bin/python -m intel_sensor_kit.firmware at \
+  --host 192.168.100.10 --collect-all --timeout 4 AT+H
+```
+
+The fixture replaces dynamic/sensitive values with `<IP>`, `<MAC>`, `<BSSID>`,
+`<SSID>`, `<KEY>`, `<USER>`, and `<PASSWORD>`. The golden test fails if a real
+MAC, Wi-Fi key, or web login slips into the fixture.
