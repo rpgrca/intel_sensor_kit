@@ -250,6 +250,21 @@ when the server runs in a different timezone. Drag across the chart to zoom the
 time range, use the **1 h / 6 h / 24 h / All** buttons for quick ranges, and
 **Zoom out** to restore the previous range.
 
+## Firmware and recovery
+
+The separate firmware toolkit is for the base/Wi-Fi unit, not the IR blaster:
+
+```bash
+.venv/bin/python -m intel_sensor_kit.firmware --help
+```
+
+It can open `iweb.html`, query/reset the HF-LPB100 web login in AP mode, list
+and download official Solidmation firmware, flash a guarded image with a dry
+run, read/redirect the cloud notification IP, capture redirected UDP traffic,
+and analyse/disassemble a firmware image. Flashing and configuration changes
+require `--yes`; see [docs/FIRMWARE.md](docs/FIRMWARE.md) for the full
+procedure and safety notes.
+
 ## Android app
 
 The `android/` directory contains a Kotlin + Jetpack Compose app that talks to
@@ -272,6 +287,13 @@ The debug APK is written to `android/app/build/outputs/apk/debug/`.
 - **Physical phone:** set the daemon `http.host` to `0.0.0.0`, use the
   computer's LAN address (for example `http://192.168.100.7:8787`), and enter
   the same API token in the app settings.
+- **Base tools:** the **Base** action opens direct base-AP tools. It can
+  retrieve/set the HF-LPB100 web login over `AT+WEBU` UDP 48899, send arbitrary
+  AT commands from an AT console (UDP/TCP, CR/CRLF/none, broadcast,
+  `HF-A11ASSISTHREAD` → silent `+ok` handshake), open `iweb.html` with HTTP
+  Basic auth in an in-app WebView, and download, select, or flash
+  `HPA-4911-WEB.bin`. The phone must be on the base AP; the daemon connection
+  is not used for these actions.
 
 Cleartext HTTP is allowed for local daemon access. Do not expose the daemon to
 the internet without HTTPS or a reverse proxy.
@@ -323,6 +345,7 @@ Session handoff notes, runtime parameters, and restore steps are in
 
 - [Protocol reference](docs/PROTOCOL.md)
 - [Architecture](docs/ARCHITECTURE.md)
+- [Firmware and recovery tools](docs/FIRMWARE.md)
 
 ## Safety and security
 

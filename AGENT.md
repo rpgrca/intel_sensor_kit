@@ -14,13 +14,18 @@ BGH/Solidmation Smart Control Kit (HPA-4911) ecosystem:
 - Python protocol library, CLI, and always-on daemon.
 - Token-protected REST API, SSE live events, SQLite history, HTML/SVG reports
   with browser-local times, drag-to-zoom, and quick time ranges.
+- Firmware/recovery toolkit for the base: `iweb.html`, HF-LPB100 web login,
+  official image download/flash, cloud-IP redirection, capture, analyse.
 - Kotlin + Jetpack Compose Android app that controls kits and opens reports.
+- Android **Base tools** screen: `AT+WEBU` retrieve/set, a free-form AT console
+  (UDP/TCP, CR/CRLF/none, broadcast, `HF-A11ASSISTHREAD`), in-app `iweb.html`
+  with Basic auth, firmware download/select/flash over the base AP.
 - No Home Assistant and no vendor cloud dependency.
 
 At the end of this session:
 
-- Python test suite: **326 passed, 75 subtests, 96% coverage**, `ruff` clean.
-- Android JVM tests: **21 passed**; debug APK built and installed on the phone.
+- Python test suite: **341 passed, 75 subtests, 96% coverage**, `ruff` clean.
+- Android JVM tests: **32 passed**; debug APK built and installed on the phone.
 - Daemon runs as a systemd user service with lingering enabled.
 - SQLite history lives outside the repository.
 - Android app is live over the home LAN and the report page works on the phone.
@@ -235,6 +240,37 @@ lines, on/off bands, summary cards, a newest-first sample table, and a
 date-range form. `from`/`to` accept Unix timestamps or ISO-8601; the default is
 the last 24 hours. Times are rendered in the browser's timezone.
 
+## Firmware and recovery
+
+`src/intel_sensor_kit/firmware.py` is the separate toolkit; run it with
+`.venv/bin/python -m intel_sensor_kit.firmware` (or `hpa4911-firmware` after an
+editable reinstall). See `docs/FIRMWARE.md`. Mutating commands are dry-run
+unless `--yes` is passed.
+
+Observed on the local units:
+
+- Base firmware is `HPA-4911 1.0.0.17`, the latest published image.
+- Enumeration also reports `HPA-4911-BLE 1.0.0.4`, `HPA-4910 1.0.0.7`, and
+  `HPA-4910-BIOS 1.5`.
+- Vendor catalog: `http://downloads.solidmation.com/FirmwareCatalog.txt`;
+  image: `http://downloads.solidmation.com/HPA-4911-WEB.bin`.
+- Current cloud notification IP is `54.94.173.66`; readable/writable with join
+  subcommands 7/8 (`cloud-get` / `cloud-set`), no firmware patch needed.
+- Base uses an HF-LPB100 Wi-Fi module. LAN `/iweb.html` requires Basic auth;
+  the login is stored by `AT+WEBU` and is not the Solidmation token. AP mode
+  uses `HF-LPB100-AP` / `12345678`, web IP `10.10.100.100` (or `.254`).
+- Official app upload: multipart POST to `/data_success.html` with
+  `CMD=SW_UPLOAD` and `files`; likely performed in AP mode without auth.
+- No network firmware dump; the vendor image is the application update. Full
+  flash dump needs the NOR flash removed/read externally.
+- 2026-12-12: phone on base AP `10.10.100.150`; base `10.10.100.254`; LAN
+  `iweb.html` 401 with the old guesses. The AT console handshake
+  (`HF-A11ASSISTHREAD` → silent `+ok` → `AT+...\r`, same UDP socket) worked;
+  `AT+WEBU` returned the web login (use it in Base tools/WebView, not recorded
+  here). Some `AT+WEBU=...` attempts returned `+ERR=-1` even when the change
+  applied; verify with another `AT+WEBU` and reboot with `AT+Z`. `AT+WEBVER`
+  was not enabled.
+
 ## Android app
 
 Location: `android/`  
@@ -284,7 +320,7 @@ cd ~/src/intel_sensor_kit
 .venv/bin/python -m ruff check src tests
 ```
 
-- 326 tests, 75 subtests, 96% coverage at session end.
+- 341 tests, 75 subtests, 96% coverage at session end.
 - Mutation baseline (last full run, before the startup edge-case batch): 4,178
   mutants, 3,315 killed, 837 survived, 4 timeouts, 22 skipped (~79.8%).
 - mutmut configuration is in `setup.cfg`; `requirements.txt` installs mutmut.
