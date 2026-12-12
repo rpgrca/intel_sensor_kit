@@ -79,6 +79,17 @@ class ApiClientTest {
     }
 
     @Test
+    fun resyncPostsToTheResyncPath() {
+        server.enqueue(json("""{"ok":true,"subscribe":true,"enumerate":true,"poll":true}"""))
+
+        client().resync("office")
+
+        val request = server.takeRequest()
+        assertEquals("POST", request.method)
+        assertEquals("/kits/office/resync", request.path)
+    }
+
+    @Test
     fun setTemperatureSendsJsonBody() {
         server.enqueue(json("""{"ok":true}"""))
 

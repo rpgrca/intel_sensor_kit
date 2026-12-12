@@ -76,6 +76,11 @@ class StubAgent:
         self.states = states or {"office": make_state()}
         self.calls: list[tuple[object, ...]] = []
         self.result = True
+        self.resync_result = {
+            "subscribe": True,
+            "enumerate": True,
+            "poll": True,
+        }
 
     def turn_on(self, name: str) -> bool:
         self.calls.append(("turn_on", name))
@@ -116,6 +121,10 @@ class StubAgent:
     def query_ir(self, name: str) -> bool:
         self.calls.append(("query_ir", name))
         return self.result
+
+    def resync(self, name: str) -> dict[str, bool]:
+        self.calls.append(("resync", name))
+        return dict(self.resync_result)
 
 
 class StubHistory:
@@ -244,6 +253,40 @@ class ApiTests(unittest.TestCase):
 
         self.assertEqual(response.status, 500)
         self.assertEqual(data["error"], "command failed")
+
+    def test_resync_endpoint(self) -> None:
+        api, agent, _ = self.make_api()
+
+        response, data = self.call(api, "POST", "/kits/office/resync")
+
+        self.assertEqual(response.status, 200)
+        self.assertTrue(data["ok"])
+        self.assertTrue(data["subscribe"])
+        self.assertTrue(data["enumerate"])
+        self.assertTrue(data["poll"])
+        self.assertIn(("resync", "office"), agent.calls)
+
+    def test_resync_failure_returns_500(self) -> None:
+        agent = StubAgent()
+        agent.resync_result = {
+            "subscribe": False,
+            "enumerate": False,
+            "poll": False,
+        }
+        api, _, _ = self.make_api(agent=agent)
+
+        response, data = self.call(api, "POST", "/kits/office/resync")
+
+        self.assertEqual(response.status, 500)
+        self.assertEqual(data["error"], "command failed")
+
+    def test_resync_unknown_kit(self) -> None:
+        api, _, _ = self.make_api()
+
+        response, data = self.call(api, "POST", "/kits/missing/resync")
+
+        self.assertEqual(response.status, 404)
+        self.assertEqual(data["error"], "kit not found")
 
     def test_set_mode_with_names(self) -> None:
         api, agent, _ = self.make_api()

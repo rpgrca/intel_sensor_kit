@@ -141,6 +141,11 @@ class Api:
 
             if method == "POST" and len(segments) == 3:
                 action = segments[2]
+                if action == "resync":
+                    result = self.agent.resync(name)
+                    if not any(result.values()):
+                        return _error(500, "command failed")
+                    return _json(200, {"ok": True, **result})
                 if action == "on":
                     return _command(self.agent.turn_on(name))
                 if action == "off":

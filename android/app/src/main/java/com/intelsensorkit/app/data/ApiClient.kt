@@ -48,6 +48,9 @@ class ApiClient(
     fun setTemperature(name: String, temperature: Double) =
         command(name, "temperature", JSONObject().put("temperature", temperature))
 
+    fun resync(name: String) =
+        command(name, "resync")
+
     fun command(name: String, action: String, payload: JSONObject? = null) {
         val path = "/kits/${encodeSegment(name)}/$action"
         execute(post(path, payload?.toString()))

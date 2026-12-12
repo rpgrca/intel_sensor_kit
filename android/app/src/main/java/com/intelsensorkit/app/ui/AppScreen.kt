@@ -152,6 +152,7 @@ fun AppScreen(viewModel: KitViewModel) {
                     onMode = { mode -> viewModel.setMode(kit.name, mode) },
                     onFan = { fan -> viewModel.setFan(kit.name, fan) },
                     onAdjust = { delta -> viewModel.adjustTarget(kit, delta) },
+                    onResync = { viewModel.resync(kit.name) },
                     onReport = {
                         val url = viewModel.reportUrl(kit.name)
                         try {
@@ -265,6 +266,7 @@ private fun KitCard(
     onMode: (String) -> Unit,
     onFan: (String) -> Unit,
     onAdjust: (Double) -> Unit,
+    onResync: () -> Unit,
     onReport: () -> Unit,
 ) {
     Card(modifier = Modifier.fillMaxWidth()) {
@@ -391,6 +393,11 @@ private fun KitCard(
                     enabled = !busy,
                     modifier = Modifier.weight(1f),
                 ) { Text("Off") }
+                OutlinedButton(
+                    onClick = onResync,
+                    enabled = !busy,
+                    modifier = Modifier.weight(1f),
+                ) { Text("Resync") }
                 OutlinedButton(
                     onClick = onReport,
                     modifier = Modifier.weight(1f),

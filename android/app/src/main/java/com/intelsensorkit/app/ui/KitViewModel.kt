@@ -98,6 +98,9 @@ class KitViewModel(application: Application) : AndroidViewModel(application) {
     fun setFan(name: String, fan: String) =
         runCommand(name) { api.setFan(name, fan) }
 
+    fun resync(name: String) =
+        runCommand(name) { api.resync(name) }
+
     fun adjustTarget(kit: Kit, delta: Double) {
         val target = kit.status?.targetTemperature ?: return
         val next = (target + delta).coerceIn(16.0, 30.0)

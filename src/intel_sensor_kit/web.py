@@ -224,6 +224,7 @@ function kitCard(kit) {
       <input class="temp" type="number" min="16" max="30" step="0.5" value="${esc(target)}">
       <select class="fan">${fans.map((f) => `<option${f === fan ? ' selected' : ''}>${f}</option>`).join('')}</select>
       <button data-action="apply">Apply</button>
+      <button data-action="resync">Resync</button>
       <button data-action="report">Report</button>
       <button data-action="setup">Setup</button>
     </div>
@@ -267,6 +268,11 @@ kitsEl.addEventListener('click', (event) => {
 
   if (action === 'on' || action === 'off') {
     command(name, action);
+    return;
+  }
+  if (action === 'resync') {
+    setStatus('resync sent to ' + name);
+    command(name, 'resync');
     return;
   }
   if (action === 'report') {

@@ -39,6 +39,15 @@ SCHEMAS: dict[str, Any] = {
         "required": ["error"],
         "properties": {"error": {"type": "string"}},
     },
+    "ResyncResponse": {
+        "type": "object",
+        "properties": {
+            "ok": {"type": "boolean"},
+            "subscribe": {"type": "boolean"},
+            "enumerate": {"type": "boolean"},
+            "poll": {"type": "boolean"},
+        },
+    },
     "Status": {
         "type": "object",
         "properties": {
@@ -238,6 +247,21 @@ PATHS: dict[str, Any] = {
             "summary": "Turn a kit off",
             "parameters": [NAME_PARAMETER],
             "responses": {"200": OK_RESPONSE, "500": ERROR_RESPONSE},
+        }
+    },
+    "/kits/{name}/resync": {
+        "post": {
+            "summary": "Resync a kit",
+            "description": (
+                "Send subscribe, enumeration, and status-poll packets, "
+                "refreshing the kit state and firmware/model information."
+            ),
+            "parameters": [NAME_PARAMETER],
+            "responses": {
+                "200": json_response({"$ref": "#/components/schemas/ResyncResponse"}),
+                "404": ERROR_RESPONSE,
+                "500": ERROR_RESPONSE,
+            },
         }
     },
     "/kits/{name}/mode": {

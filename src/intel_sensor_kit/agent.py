@@ -240,6 +240,23 @@ class Agent:
         state = self.get_state(name)
         return self._send_join(state, protocol.JOIN_ENUMERATE_ALL)
 
+    def resync(self, name: str) -> dict[str, bool]:
+        """Force subscribe, model/firmware enumeration, and a status poll."""
+        state = self.get_state(name)
+        subscribe = self._send_join(state, protocol.JOIN_SUBSCRIBE)
+        enumerate_sent = self._send_join(state, protocol.JOIN_ENUMERATE_ALL)
+        poll_sent = self._send_poll(state)
+        now = self._now(None)
+        if subscribe:
+            state.last_subscribe = now
+        if poll_sent:
+            state.last_poll = now
+        return {
+            "subscribe": subscribe,
+            "enumerate": enumerate_sent,
+            "poll": poll_sent,
+        }
+
     def enumerate_all(self) -> int:
         """Send an enumeration request to every kit."""
         return sum(

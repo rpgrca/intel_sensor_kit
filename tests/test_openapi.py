@@ -21,6 +21,7 @@ class OpenApiTests(unittest.TestCase):
             "/kits/{name}",
             "/kits/{name}/on",
             "/kits/{name}/off",
+            "/kits/{name}/resync",
             "/kits/{name}/mode",
             "/kits/{name}/temperature",
             "/kits/{name}/fan",

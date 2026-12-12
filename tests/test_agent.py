@@ -312,6 +312,41 @@ class AgentEnumerationTests(unittest.TestCase):
         self.assertEqual(request[16], protocol.CMD_JOIN)
         self.assertEqual(request[17], protocol.JOIN_ENUMERATE_ALL)
 
+    def test_resync_sends_subscribe_enumerate_and_poll(self) -> None:
+        transport = FakeTransport()
+        agent = Agent([config()], transport=transport, clock=Clock(2.0))
+
+        result = agent.resync("office")
+
+        self.assertEqual(
+            result,
+            {"subscribe": True, "enumerate": True, "poll": True},
+        )
+        self.assertEqual(
+            commands(transport),
+            [
+                (protocol.CMD_JOIN, protocol.JOIN_SUBSCRIBE),
+                (protocol.CMD_JOIN, protocol.JOIN_ENUMERATE_ALL),
+                (protocol.CMD_POLL, None),
+            ],
+        )
+        state = agent.states["office"]
+        self.assertEqual(state.last_subscribe, 2.0)
+        self.assertEqual(state.last_poll, 2.0)
+
+    def test_resync_reports_send_failures(self) -> None:
+        transport = FakeTransport(fail_send=True)
+        agent = Agent([config()], transport=transport, clock=Clock(0.0))
+
+        result = agent.resync("office")
+
+        self.assertEqual(
+            result,
+            {"subscribe": False, "enumerate": False, "poll": False},
+        )
+        self.assertEqual(agent.states["office"].failures, 3)
+        self.assertIn("send failed", agent.states["office"].last_error or "")
+
     def test_enumerate_all_targets_every_kit(self) -> None:
         transport = FakeTransport()
         agent = Agent(
