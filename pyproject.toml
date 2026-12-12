@@ -24,6 +24,7 @@ dev = [
 
 [project.scripts]
 intel-sensor-kit = "intel_sensor_kit.cli:main"
+hpa4911-firmware = "intel_sensor_kit.firmware:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
