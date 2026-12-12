@@ -4,15 +4,19 @@ from __future__ import annotations
 
 import json
 import unittest
+from collections.abc import Callable
+from pathlib import Path
 
 from intel_sensor_kit import protocol
 from intel_sensor_kit.agent import KitConfig, KitState
 from intel_sensor_kit.api import Api, ApiResponse
+from intel_sensor_kit.at import AtClient, AtTimeout, GoldenAtTransport
 from intel_sensor_kit.history import HistoryRecord, HistorySummary
 
 HOST = "192.168.1.50"
-MAC = bytes.fromhex("accf2377fbfe")
+MAC = bytes.fromhex("aabbccddeeff")
 TOKEN = "secret"
+GOLDEN = Path(__file__).parent / "golden" / "hf_lpb100_at.json"
 STATUS = protocol.Status(
     mode=protocol.MODE_COOL,
     fan=protocol.FAN_MEDIUM,
@@ -156,10 +160,16 @@ class ApiTests(unittest.TestCase):
         token: str | None = TOKEN,
         agent: StubAgent | None = None,
         history: StubHistory | None = None,
+        at_client_factory: Callable[[str], AtClient] | None = None,
     ) -> tuple[Api, StubAgent, StubHistory]:
         agent = agent or StubAgent()
         history = history or StubHistory()
-        return Api(agent, history, token=token), agent, history
+        return Api(
+            agent,
+            history,
+            token=token,
+            at_client_factory=at_client_factory,
+        ), agent, history
 
     def call(
         self,
@@ -214,7 +224,7 @@ class ApiTests(unittest.TestCase):
         kit = data["kits"][0]
         self.assertEqual(kit["name"], "office")
         self.assertEqual(kit["host"], HOST)
-        self.assertEqual(kit["mac"], "ac:cf:23:77:fb:fe")
+        self.assertEqual(kit["mac"], "aa:bb:cc:dd:ee:ff")
         self.assertEqual(kit["model"], "HPA-4911")
         self.assertEqual(kit["status"]["mode"], "cool")
         self.assertEqual(kit["ir"]["rssi"], 71)
@@ -287,6 +297,143 @@ class ApiTests(unittest.TestCase):
 
         self.assertEqual(response.status, 404)
         self.assertEqual(data["error"], "kit not found")
+
+    def test_at_command_endpoint(self) -> None:
+        golden = GoldenAtTransport.from_path(GOLDEN)
+        api, _, _ = self.make_api(at_client_factory=lambda host: golden)
+
+        response, data = self.call(
+            api,
+            "POST",
+            "/kits/office/at",
+            payload={"command": "AT+WMODE"},
+        )
+
+        self.assertEqual(response.status, 200)
+        self.assertTrue(data["ok"])
+        self.assertEqual(data["command"], "AT+WMODE")
+        self.assertEqual(data["wire"], "AT+WMODE\r")
+        self.assertEqual(data["handshake"], ["+ERR=-1"])
+        self.assertEqual(data["text"], "+ok=STA")
+        self.assertEqual(data["replies"][0]["text"], "+ok=STA")
+        self.assertIn("hex", data["replies"][0])
+
+    def test_at_command_collects_at_h(self) -> None:
+        golden = GoldenAtTransport.from_path(GOLDEN)
+        api, _, _ = self.make_api(at_client_factory=lambda host: golden)
+
+        response, data = self.call(
+            api,
+            "POST",
+            "/kits/office/at",
+            payload={"command": "AT+H"},
+        )
+
+        self.assertEqual(response.status, 200)
+        self.assertGreater(len(data["replies"]), 50)
+        self.assertIn("AT+WMODE", data["text"])
+
+    def test_at_command_redacts_wskey(self) -> None:
+        golden = GoldenAtTransport.from_path(GOLDEN)
+        api, _, _ = self.make_api(at_client_factory=lambda host: golden)
+
+        response, data = self.call(
+            api,
+            "POST",
+            "/kits/office/at",
+            payload={"command": "AT+WSKEY"},
+        )
+
+        self.assertEqual(response.status, 200)
+        self.assertTrue(data["redacted"])
+        self.assertEqual(data["text"], "+ok=WPA2PSK,AES,<redacted>")
+        self.assertNotIn("hex", data["replies"][0])
+        self.assertNotIn("<KEY>", data["text"])
+
+    def test_at_command_requires_command(self) -> None:
+        api, _, _ = self.make_api()
+
+        response, data = self.call(
+            api,
+            "POST",
+            "/kits/office/at",
+            payload={},
+        )
+
+        self.assertEqual(response.status, 400)
+        self.assertEqual(data["error"], "command is required")
+
+    def test_at_command_validation(self) -> None:
+        api, _, _ = self.make_api()
+        cases = (
+            ({"command": 123}, "command is required"),
+            (
+                {"command": "AT+WMODE", "collect_all": "yes"},
+                "collect_all must be a boolean",
+            ),
+            (
+                {"command": "AT+WMODE", "handshake": "yes"},
+                "handshake must be a boolean",
+            ),
+            (
+                {"command": "AT+WMODE", "redact": "yes"},
+                "redact must be a boolean",
+            ),
+            (
+                {"command": "AT+WMODE", "timeout": "fast"},
+                "timeout must be a number",
+            ),
+            (
+                {"command": "AT+WMODE", "timeout": True},
+                "timeout must be a number",
+            ),
+            (
+                {"command": "AT+WMODE", "timeout": 0.01},
+                "timeout must be between 0.1 and 10.0",
+            ),
+        )
+        for payload, message in cases:
+            with self.subTest(payload=payload):
+                response, data = self.call(
+                    api,
+                    "POST",
+                    "/kits/office/at",
+                    payload=payload,
+                )
+                self.assertEqual(response.status, 400)
+                self.assertEqual(data["error"], message)
+
+    def test_at_command_rejects_bad_terminator(self) -> None:
+        api, _, _ = self.make_api()
+
+        response, data = self.call(
+            api,
+            "POST",
+            "/kits/office/at",
+            payload={"command": "AT+WMODE", "terminator": "LF"},
+        )
+
+        self.assertEqual(response.status, 400)
+        self.assertIn("terminator", data["error"])
+
+    def test_at_command_timeout_returns_504(self) -> None:
+        class TimeoutAtClient:
+            def exchange(self, command: str, **kwargs: object) -> object:
+                raise AtTimeout("no reply")
+
+        api, _, _ = self.make_api(
+            at_client_factory=lambda host: TimeoutAtClient(),
+        )
+
+        response, data = self.call(
+            api,
+            "POST",
+            "/kits/office/at",
+            payload={"command": "AT+WMODE"},
+        )
+
+        self.assertEqual(response.status, 504)
+        self.assertIn("no reply", data["error"])
 
     def test_set_mode_with_names(self) -> None:
         api, agent, _ = self.make_api()

@@ -22,6 +22,7 @@ class OpenApiTests(unittest.TestCase):
             "/kits/{name}/on",
             "/kits/{name}/off",
             "/kits/{name}/resync",
+            "/kits/{name}/at",
             "/kits/{name}/mode",
             "/kits/{name}/temperature",
             "/kits/{name}/fan",
@@ -44,6 +45,9 @@ class OpenApiTests(unittest.TestCase):
         self.assertIn("queryToken", components["securitySchemes"])
         for schema in (
             "Error",
+            "AtCommandRequest",
+            "AtReply",
+            "AtCommandResponse",
             "Status",
             "IRStatus",
             "KitState",
@@ -67,6 +71,17 @@ class OpenApiTests(unittest.TestCase):
         for field in ("learn_mode", "detected_codec", "configured_codec", "configured_sensor"):
             with self.subTest(field=field):
                 self.assertIn(field, kit_properties)
+
+    def test_at_command_examples(self) -> None:
+        post = OPENAPI_SPEC["paths"]["/kits/{name}/at"]["post"]
+        examples = post["requestBody"]["content"]["application/json"]["examples"]
+        for name in ("wmode", "at_h", "scan", "ping", "wskey_redacted"):
+            with self.subTest(example=name):
+                self.assertIn(name, examples)
+        responses = post["responses"]
+        for status in ("200", "400", "404", "502", "504"):
+            with self.subTest(status=status):
+                self.assertIn(status, responses)
 
     def test_json_is_serializable(self) -> None:
         parsed = json.loads(OPENAPI_JSON)

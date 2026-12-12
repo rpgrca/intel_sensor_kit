@@ -1,0 +1,331 @@
+{
+  "schema": "intel_sensor_kit.hf_at_golden/v1",
+  "captured_on": "2026-12-12",
+  "device": {
+    "model": "HPA-4911",
+    "module": "HF-LPB100",
+    "firmware": "1.0.0.17"
+  },
+  "transport": {
+    "protocol": "udp",
+    "port": 48899,
+    "discovery": "HF-A11ASSISTHREAD",
+    "handshake": "+ok",
+    "terminator": "\r",
+    "handshake_replies": ["+ERR=-1"],
+    "notes": [
+      "Use one UDP source socket for discovery, handshake, and the command.",
+      "The +ok handshake reply is often +ERR=-1 (or silent). Read and discard it before sending the command.",
+      "Replies may arrive late, be duplicated, be split across datagrams, or be missing.",
+      "AT+H and AT+WSCAN span many datagrams; collect until quiet.",
+      "The device-specific MAC, BSSID, SSID, Wi-Fi key, and web login are replaced with placeholders."
+    ]
+  },
+  "redaction": {
+    "placeholders": [
+      "<IP>",
+      "<MAC>",
+      "<BSSID>",
+      "<SSID>",
+      "<KEY>",
+      "<USER>",
+      "<PASSWORD>"
+    ],
+    "wifi_key_regex": "(?i)(\\+ok=(?:WPA2PSK|WPA|OPEN|WEP)[^,]*,[^,]*,).*",
+    "web_login_regex": "(?i)(\\+ok=).*",
+    "notes": [
+      "AT+WSKEY replies contain the Wi-Fi password and AT+WEBU replies contain the web login.",
+      "The API redacts both by default; only set redact=false for local debugging."
+    ]
+  },
+  "normalizers": [
+    {
+      "name": "ipv4",
+      "pattern": "\\b\\d{1,3}(?:\\.\\d{1,3}){3}\\b",
+      "replacement": "<IP>"
+    },
+    {
+      "name": "mac-colon",
+      "pattern": "\\b(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}\\b",
+      "replacement": "<BSSID>"
+    },
+    {
+      "name": "mac-plain",
+      "pattern": "\\b[0-9A-Fa-f]{12}\\b",
+      "replacement": "<MAC>"
+    },
+    {
+      "name": "ap-ssid",
+      "pattern": "BGH-4911-[0-9A-Fa-f]{12}",
+      "replacement": "BGH-4911-<MAC>"
+    },
+    {
+      "name": "wifi-key",
+      "pattern": "(?i)(?<=WPA2PSK,AES,).+",
+      "replacement": "<KEY>"
+    }
+  ],
+  "exchanges": [
+    {
+      "id": "discovery",
+      "kind": "discovery",
+      "send": "HF-A11ASSISTHREAD",
+      "replies": ["<IP>,<MAC>,HPA-4911"],
+      "status": "verified",
+      "note": "The source IP is the module; the MAC is 12 hex characters."
+    },
+    {
+      "id": "handshake",
+      "kind": "handshake",
+      "send": "+ok",
+      "replies": ["+ERR=-1"],
+      "status": "verified",
+      "note": "Discard this reply. It is the handshake acknowledgment, not the command reply. It is sometimes silent."
+    },
+    {
+      "id": "wmode",
+      "kind": "command",
+      "send": "AT+WMODE\r",
+      "replies": ["+ok=STA"],
+      "variants": {
+        "AP": ["+ok=AP"],
+        "STA": ["+ok=STA"]
+      },
+      "status": "verified",
+      "note": "AP while the setup hotspot is active; STA after the binary join."
+    },
+    {
+      "id": "wslk",
+      "kind": "command",
+      "send": "AT+WSLK\r",
+      "replies": ["+ok=<SSID>(<BSSID>)"],
+      "variants": {
+        "disconnected": ["+ok=Disconnected"]
+      },
+      "status": "verified",
+      "note": "STA-only command. In AP/AP+STA it can report Disconnected even when the LAN link is up."
+    },
+    {
+      "id": "wslq",
+      "kind": "command",
+      "send": "AT+WSLQ\r",
+      "replies": ["+ok=Good, 76%"],
+      "variants": {
+        "normal": ["+ok=Normal, 61%"],
+        "perfect": ["+ok=Good, 100%"],
+        "disconnected": ["+ok=Disconnected"]
+      },
+      "status": "verified",
+      "note": "STA-only command; quality varies with signal."
+    },
+    {
+      "id": "wann",
+      "kind": "command",
+      "send": "AT+WANN\r",
+      "replies": ["+ok=DHCP,<IP>,255.255.255.0,192.168.100.1"],
+      "status": "verified",
+      "note": "STA DHCP lease. In AP mode the module reports its AP LAN address instead."
+    },
+    {
+      "id": "wap",
+      "kind": "command",
+      "send": "AT+WAP\r",
+      "replies": ["+ok=11BGN,BGH-4911-<MAC>,CH1"],
+      "status": "verified"
+    },
+    {
+      "id": "wakey",
+      "kind": "command",
+      "send": "AT+WAKEY\r",
+      "replies": ["+ok=OPEN,NONE"],
+      "status": "verified",
+      "note": "The setup hotspot is open."
+    },
+    {
+      "id": "lann",
+      "kind": "command",
+      "send": "AT+LANN\r",
+      "replies": ["+ok=10.10.100.254,255.255.255.0"],
+      "status": "verified"
+    },
+    {
+      "id": "netp",
+      "kind": "command",
+      "send": "AT+NETP\r",
+      "replies": ["+ok=TCP,Server,8899,10.10.100.254"],
+      "status": "verified"
+    },
+    {
+      "id": "sockb",
+      "kind": "command",
+      "send": "AT+SOCKB\r",
+      "replies": ["+ok=NONE"],
+      "status": "verified"
+    },
+    {
+      "id": "tcplk",
+      "kind": "command",
+      "send": "AT+TCPLK\r",
+      "replies": ["+ok=off"],
+      "status": "verified"
+    },
+    {
+      "id": "wsdns",
+      "kind": "command",
+      "send": "AT+WSDNS\r",
+      "replies": ["+ok=10.10.100.254"],
+      "status": "verified"
+    },
+    {
+      "id": "mdch",
+      "kind": "command",
+      "send": "AT+MDCH\r",
+      "replies": ["+ok=auto"],
+      "status": "verified",
+      "note": "Automatic Wi-Fi mode switching. Healthy and broken units both reported auto; it is not the AP/STA difference."
+    },
+    {
+      "id": "smtlkst",
+      "kind": "command",
+      "send": "AT+SMTLKST\r",
+      "replies": ["+ok=0,0"],
+      "status": "verified"
+    },
+    {
+      "id": "walkind",
+      "kind": "command",
+      "send": "AT+WALKIND\r",
+      "replies": ["+ok=off"],
+      "status": "verified",
+      "note": "Module-side AP-connection LED indication; the base status LED is driven by the MCU."
+    },
+    {
+      "id": "ntpser",
+      "kind": "command",
+      "send": "AT+NTPSER\r",
+      "replies": ["+ok=61.164.36.105"],
+      "status": "verified"
+    },
+    {
+      "id": "tcpto",
+      "kind": "command",
+      "send": "AT+TCPTO\r",
+      "replies": ["+ok=300"],
+      "status": "verified"
+    },
+    {
+      "id": "lver",
+      "kind": "command",
+      "send": "AT+LVER\r",
+      "replies": ["+ok=04 (2015-11-02 14:33 16B)"],
+      "status": "verified"
+    },
+    {
+      "id": "ping-ok",
+      "kind": "command",
+      "send": "AT+PING=8.8.8.8\r",
+      "replies": ["+ok=Success"],
+      "status": "verified",
+      "note": "General internet reachability works even when the legacy cloud endpoint is down."
+    },
+    {
+      "id": "ping-cloud-timeout",
+      "kind": "command",
+      "send": "AT+PING=54.94.173.66\r",
+      "replies": [],
+      "status": "verified",
+      "note": "No reply: the legacy cloud endpoint did not answer ICMP. This exercises the timeout path."
+    },
+    {
+      "id": "wsssid",
+      "kind": "command",
+      "send": "AT+WSSSID\r",
+      "replies": ["+ok=<SSID>"],
+      "status": "verified"
+    },
+    {
+      "id": "wskey",
+      "kind": "command",
+      "send": "AT+WSKEY\r",
+      "replies": ["+ok=WPA2PSK,AES,<KEY>"],
+      "status": "verified",
+      "sensitive": true,
+      "note": "The real Wi-Fi key is redacted. The API masks it by default."
+    },
+    {
+      "id": "web-switch",
+      "kind": "command",
+      "send": "AT+WEBSWITCH\r",
+      "replies": ["+ERR=-2"],
+      "status": "verified",
+      "note": "Disabled on this build."
+    },
+    {
+      "id": "webu",
+      "kind": "command",
+      "send": "AT+WEBU\r",
+      "replies": ["+ok=<USER>,<PASSWORD>"],
+      "status": "verified",
+      "sensitive": true,
+      "note": "The real web login is redacted. Some builds reject AT+WEBU= with +ERR=-1 even when the change applies."
+    },
+    {
+      "id": "at-h",
+      "kind": "command",
+      "send": "AT+H\r",
+      "reply_text": "   AT+: NoNE command, reply \"+ok\".\n   AT+ASWD: Set/Query WiFi configuration code. \n   AT+E: Echo ON/Off, to turn on/off command line echo function. \n   AT+ENTM: Goto Through MOde.\n   AT+NETP: Set/Get the Net Protocol Parameters.\n   AT+MSLP: Set/Query deep sleep mode parameters.\n   AT+PING: General PING command.\n   AT+WMODE: Set/Get the WIFI Operation Mode (AP or STA).\n   AT+WSLK: Get Link Status of the Module (Only for STA Mode).\n   AT+WSLQ: Get Link Quality of the Module (Only for STA Mode).\n   AT+WSCAN: Get The AP site Survey (only for STA Mode).\n   AT+TCPLK: Get The state of TCP link.\n   AT+TCPTO: Set/Get TCP time out.\n   AT+TCPDIS: Connect/Dis-connect the TCP Client link\n   AT+RECV: Recv data from WIFI\n   AT+SEND: Send data to WIFI\n   AT+WEBU: Set/Get the Login Parameters of WEB page.\n   AT+WEBVER: Get WEB version.\n   AT+WSDNS: Set/Get the DNS Server address.\n   AT+WADMN: Set/Get the domain name of WEB page.\n   AT+WEBSWITCH: Set/Get the parameters of WEB page.\n   AT+PLANG: Set/Get the language of WEB page.\n   AT+UPURL: Set/Get the path of remote upgrade.\n   AT+UPFILE: Set/Get the file name of config file for remote upgrade.\n   AT+UPST: Start the remote upgrade.\n   AT+UPWEB: Start the remote upgrade webpages.\n   AT+UPCFG: Start the remote upgrade default setting.\n   AT+UPAUTO: Start the remote upgrade by config file.\n   AT+LOGSW: Enable/Disable upload logs.\n   AT+LOGPORT: Set/Get the UDP port for upload logs.\n   AT+SOCKB: Set/Get Parameters of socket_b.\n   AT+TCPLKB: Get The state of TCP_B link.\n   AT+TCPTOB: Set/Get TCP_B time out.\n   AT+TCPDISB: Connect/Dis-connect the TCP_B Client link.\n   AT+RCVB: Recv data from socket_b\n   AT+SNDB: Send data to socket_b\n   AT+RELD: Reload the default setting and reboot.\n   AT+SLPEN: Put on/off the GPIO7.\n   AT+RLDEN: Put on/off the GPIO45.\n   AT+Z: Reset the Module.\n   AT+MID: Get The Module ID.\n   AT+VER: Get application version.\n   AT+WANN: Set/Get The WAN setting if in STA mode.\n   AT+LANN: Set/Get The LAN setting if in ADHOC mode.\n   AT+UART: Set/Get the UART0/UART1 Parameters.\n   AT+WSSSID: Set/Get the AP's SSID of WIFI STA Mode.\n   AT+WAP: Set/Get the AP parameters.\n   AT+WSKEY: Set/Get the Security Parameters of WIFI STA Mode.\n   AT+WAKEY: Set/Get the Security Parameters of WIFI AP Mode.\n   AT+NTPSER: Set/Get NTP Server address.\n   AT+UDPLCPT: Set/Get local UDP port.\n   AT+NDBGL:set/get debug level\n   AT+WPSBTNEN:enable/disable wps button\n   AT+WALKIND:enable/disable LED indication of AP connection\n   AT+WADHCP:enable/disable AP dhcp server and set ip address pool\n   AT+MDCH: Put on/off automatic switching WIFI mode.\n   AT+WIFI=UP/DOWN: Power down or up  the wifi chip.\n   AT+SMTLKST=mode,protocol: Setup smartlnk mode and protocol.\n   AT+SMD5=len: Software md5.\n   AT+H:show help\n+ok",
+      "status": "verified",
+      "note": "61 datagrams / ~2845 characters. collect_all is required or later commands will consume the queued help lines."
+    },
+    {
+      "id": "wscan",
+      "kind": "command",
+      "send": "AT+WSCAN\r",
+      "reply_text": "+ok=\nCh,SSID,BSSID,Security,Indicator\n1,<SSID>,<BSSID>,WPA2PSK/TKIPAES,64\n1,BGH-4911-<MAC>,<BSSID>,OPEN/NONE,86\n6,<SSID>,<BSSID>,WPA2PSK/AES,96",
+      "status": "verified",
+      "note": "STA-only and environment-dependent. This is a representative sanitized sample, not an exact site survey."
+    }
+  ],
+  "documented_only": [
+    {
+      "command": "AT+VER",
+      "note": "Listed by AT+H; AT+LVER was used for the module version in this capture."
+    },
+    {
+      "command": "AT+MID",
+      "note": "Listed by AT+H; returns a module identifier. Not captured because it is device-specific."
+    },
+    {
+      "command": "AT+E",
+      "note": "Echo toggle; not toggled during the capture."
+    },
+    {
+      "command": "AT+ASWD",
+      "note": "Wi-Fi configuration code; not queried."
+    },
+    {
+      "command": "AT+RELD",
+      "note": "Destructive factory reset; not run."
+    },
+    {
+      "command": "AT+Z",
+      "note": "Reboot; used interactively but the reply/reboot timing is not a stable golden value."
+    },
+    {
+      "command": "AT+ENTM",
+      "note": "Exits AT mode; used interactively. No stable reply captured."
+    },
+    {
+      "command": "AT+WPSBTNEN, AT+WADHCP, AT+WIFI=UP/DOWN, AT+SLPEN, AT+RLDEN",
+      "note": "Listed by AT+H; hardware/behavior changes, not exercised."
+    },
+    {
+      "command": "AT+UPST, AT+UPWEB, AT+UPCFG, AT+UPAUTO, AT+LOGSW, AT+LOGPORT",
+      "note": "OTA/logging controls listed by AT+H; not exercised."
+    },
+    {
+      "command": "AT+RECV, AT+SEND, AT+RCVB, AT+SNDB, AT+TCPDIS, AT+TCPDISB, AT+TCPLKB, AT+TCPTOB",
+      "note": "Socket/transparent-mode controls listed by AT+H; not exercised."
+    }
+  ]
+}

@@ -31,6 +31,7 @@ from pathlib import Path
 from typing import Any
 
 from . import protocol
+from .at import AtError, AtTimeout, UdpAtTransport, auto_collect
 
 CATALOG_URL = "http://downloads.solidmation.com/FirmwareCatalog.txt"
 ZIP_URL = "http://downloads.solidmation.com/Firmware.SmartControl.zip"
@@ -522,6 +523,19 @@ def _build_parser() -> argparse.ArgumentParser:
     at.add_argument("--set-password", help="set the web password")
     at.add_argument("--yes", action="store_true", help="apply the change")
 
+    at_cmd = sub.add_parser("at", help="send one AT command over UDP 48899")
+    at_cmd.add_argument("at_command", help="AT command, without CR/LF")
+    at_cmd.add_argument("--host", default=DEFAULT_AP_HOST)
+    at_cmd.add_argument("--port", type=int, default=DEFAULT_AT_PORT)
+    at_cmd.add_argument("--timeout", type=float, default=1.5)
+    at_cmd.add_argument("--collect-all", action="store_true")
+    at_cmd.add_argument("--no-handshake", action="store_true")
+    at_cmd.add_argument(
+        "--terminator",
+        choices=["CR", "CRLF", "NONE"],
+        default="CR",
+    )
+
     catalog = sub.add_parser("catalog", help="show or download official firmware")
     catalog.add_argument("--download", metavar="MODEL", help="download a model image")
     catalog.add_argument(
@@ -626,6 +640,32 @@ def _cmd_web(args: argparse.Namespace) -> int:
         sys.stdout.buffer.write(body)
         if body and not body.endswith(b"\n"):
             sys.stdout.buffer.write(b"\n")
+    return 0
+
+
+def _cmd_at(args: argparse.Namespace) -> int:
+    try:
+        client = UdpAtTransport(args.host, port=args.port)
+        reply = client.exchange(
+            args.at_command,
+            terminator=args.terminator,
+            collect_all=args.collect_all or auto_collect(args.at_command),
+            timeout=args.timeout,
+            handshake=not args.no_handshake,
+        )
+    except AtTimeout as error:
+        print(f"No reply: {error}", file=sys.stderr)
+        return 1
+    except AtError as error:
+        print(f"AT error: {error}", file=sys.stderr)
+        return 2
+    if reply.handshake:
+        print("Handshake reply (discarded):", file=sys.stderr)
+        for item in reply.handshake:
+            print(f"  {item.text!r}", file=sys.stderr)
+    print(f"> {reply.wire.strip()!r}")
+    for item in reply.replies:
+        print(f"{item.source}: {item.text}")
     return 0
 
 
@@ -1040,6 +1080,7 @@ def main(argv: list[str] | None = None) -> int:
         handlers = {
             "web": _cmd_web,
             "at-webu": _cmd_at_webu,
+            "at": _cmd_at,
             "catalog": _cmd_catalog,
             "flash": _cmd_flash,
             "version": _cmd_version,

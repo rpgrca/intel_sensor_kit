@@ -17,6 +17,18 @@ from urllib.parse import parse_qs, urlparse
 
 from . import protocol
 from .agent import Agent, KitState
+from .at import (
+    DEFAULT_AT_TIMEOUT,
+    AtClient,
+    AtError,
+    AtRequestError,
+    AtTimeout,
+    UdpAtTransport,
+    auto_collect,
+    is_sensitive_command,
+    redact_at_command,
+    redact_at_text,
+)
 from .events import EventBus
 from .history import HistoryRecord, HistoryStore
 from .report import render_report
@@ -59,12 +71,16 @@ class Api:
         token: str | None = None,
         event_bus: EventBus | None = None,
         clock: Callable[[], float] = time.time,
+        at_client_factory: Callable[[str], AtClient] | None = None,
     ) -> None:
         self.agent = agent
         self.history = history
         self.token = token
         self.event_bus = event_bus
         self._clock = clock
+        self._at_client_factory = at_client_factory or (
+            lambda host: UdpAtTransport(host)
+        )
 
     def handle(
         self,
@@ -141,6 +157,8 @@ class Api:
 
             if method == "POST" and len(segments) == 3:
                 action = segments[2]
+                if action == "at":
+                    return self._at_command(state, payload or {})
                 if action == "resync":
                     result = self.agent.resync(name)
                     if not any(result.values()):
@@ -254,6 +272,93 @@ class Api:
         except (TypeError, ValueError) as err:
             return _error(400, str(err))
         return _command(self.agent.set_codec(name, codec, sensor))
+
+    def _at_command(
+        self,
+        state: KitState,
+        payload: Mapping[str, Any],
+    ) -> ApiResponse:
+        command = payload.get("command")
+        if not isinstance(command, str) or not command.strip():
+            return _error(400, "command is required")
+        command = command.strip()
+
+        terminator = payload.get("terminator", "CR")
+        if not isinstance(terminator, str) or terminator.upper() not in {
+            "CR",
+            "CRLF",
+            "NONE",
+        }:
+            return _error(400, "terminator must be CR, CRLF, or NONE")
+
+        collect_all = payload.get("collect_all")
+        if collect_all is not None and not isinstance(collect_all, bool):
+            return _error(400, "collect_all must be a boolean")
+
+        handshake = payload.get("handshake", True)
+        if not isinstance(handshake, bool):
+            return _error(400, "handshake must be a boolean")
+
+        redact = payload.get("redact", True)
+        if not isinstance(redact, bool):
+            return _error(400, "redact must be a boolean")
+
+        timeout = payload.get("timeout", DEFAULT_AT_TIMEOUT)
+        if isinstance(timeout, bool) or not isinstance(timeout, (int, float)):
+            return _error(400, "timeout must be a number")
+        timeout = float(timeout)
+        if not 0.1 <= timeout <= 10.0:
+            return _error(400, "timeout must be between 0.1 and 10.0")
+
+        host = state.config.host
+        try:
+            client = self._at_client_factory(host)
+            reply = client.exchange(
+                command,
+                terminator=terminator.upper(),
+                collect_all=(
+                    collect_all
+                    if collect_all is not None
+                    else auto_collect(command)
+                ),
+                timeout=timeout,
+                handshake=handshake,
+            )
+        except AtTimeout as error:
+            return _error(504, str(error))
+        except AtRequestError as error:
+            return _error(400, str(error))
+        except AtError as error:
+            return _error(502, str(error))
+
+        sensitive = is_sensitive_command(command)
+        echo_command = redact_at_command(command) if redact else command
+        wire = redact_at_command(reply.wire) if redact else reply.wire
+        replies: list[dict[str, Any]] = []
+        for item in reply.replies:
+            text = redact_at_text(command, item.text) if redact else item.text
+            entry: dict[str, Any] = {
+                "source": item.source,
+                "text": text,
+            }
+            if not (redact and sensitive):
+                entry["hex"] = item.raw.hex()
+            replies.append(entry)
+        text = redact_at_text(command, reply.text) if redact else reply.text
+        return _json(
+            200,
+            {
+                "ok": True,
+                "kit": state.config.name,
+                "host": host,
+                "command": echo_command,
+                "wire": wire,
+                "handshake": [item.text for item in reply.handshake],
+                "replies": replies,
+                "text": text,
+                "redacted": bool(redact and sensitive),
+            },
+        )
 
     def snapshot(self) -> dict[str, Any]:
         """Return all kit states."""

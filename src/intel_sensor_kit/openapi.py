@@ -48,6 +48,87 @@ SCHEMAS: dict[str, Any] = {
             "poll": {"type": "boolean"},
         },
     },
+    "AtCommandRequest": {
+        "type": "object",
+        "required": ["command"],
+        "properties": {
+            "command": {
+                "type": "string",
+                "description": (
+                    "One AT command, without CR/LF. Examples: AT+WMODE, "
+                    "AT+WSLK, AT+WANN, AT+H, AT+WSCAN, AT+PING=8.8.8.8."
+                ),
+                "example": "AT+WMODE",
+            },
+            "terminator": {
+                "type": "string",
+                "enum": ["CR", "CRLF", "NONE"],
+                "default": "CR",
+                "description": "Use CR for real AT commands; NONE for discovery/+ok.",
+            },
+            "collect_all": {
+                "type": "boolean",
+                "nullable": True,
+                "description": (
+                    "Read until quiet instead of returning the first datagram. "
+                    "Defaults to true for AT+H and AT+WSCAN."
+                ),
+            },
+            "handshake": {
+                "type": "boolean",
+                "default": True,
+                "description": "Send +ok and discard its reply before the command.",
+            },
+            "redact": {
+                "type": "boolean",
+                "default": True,
+                "description": (
+                    "Mask the key in AT+WSKEY replies and the login in AT+WEBU "
+                    "replies. Set false only for local debugging."
+                ),
+            },
+            "timeout": {
+                "type": "number",
+                "default": 1.5,
+                "minimum": 0.1,
+                "maximum": 10.0,
+                "description": "Seconds to wait for the command reply.",
+            },
+        },
+    },
+    "AtReply": {
+        "type": "object",
+        "properties": {
+            "source": {"type": "string"},
+            "text": {"type": "string"},
+            "hex": {
+                "type": "string",
+                "nullable": True,
+                "description": "Raw datagram bytes; omitted for redacted replies.",
+            },
+        },
+    },
+    "AtCommandResponse": {
+        "type": "object",
+        "properties": {
+            "ok": {"type": "boolean"},
+            "kit": {"type": "string"},
+            "host": {"type": "string"},
+            "command": {"type": "string"},
+            "wire": {"type": "string"},
+            "handshake": {
+                "type": "array",
+                "items": {"type": "string"},
+                "description": "Replies to +ok, usually +ERR=-1; discarded.",
+            },
+            "replies": {
+                "type": "array",
+                "items": {"$ref": "#/components/schemas/AtReply"},
+            },
+            "text": {"type": "string"},
+            "redacted": {"type": "boolean"},
+        },
+    },
     "Status": {
         "type": "object",
         "properties": {
@@ -261,6 +342,150 @@ PATHS: dict[str, Any] = {
                 "200": json_response({"$ref": "#/components/schemas/ResyncResponse"}),
                 "404": ERROR_RESPONSE,
                 "500": ERROR_RESPONSE,
+            },
+        }
+    },
+    "/kits/{name}/at": {
+        "post": {
+            "summary": "Send one HF-LPB100 AT command",
+            "description": (
+                "Advanced/recovery endpoint. Sends HF-A11ASSISTHREAD, then "
+                "+ok, then the requested AT command on one UDP socket to the "
+                "kit's configured host (port 48899). The +ok reply is read "
+                "and discarded (often +ERR=-1) so it cannot be mistaken for "
+                "the command reply. Use CR for real commands; AT+H and "
+                "AT+WSCAN span multiple datagrams, so they default to "
+                "collect_all=true. The daemon host must be able to reach the "
+                "base on its LAN address or the base AP."
+            ),
+            "parameters": [NAME_PARAMETER],
+            "requestBody": {
+                "required": True,
+                "content": {
+                    "application/json": {
+                        "schema": {
+                            "$ref": "#/components/schemas/AtCommandRequest"
+                        },
+                        "examples": {
+                            "wmode": {
+                                "summary": "Query Wi-Fi mode",
+                                "value": {"command": "AT+WMODE"},
+                            },
+                            "at_h": {
+                                "summary": "List every enabled AT command",
+                                "value": {
+                                    "command": "AT+H",
+                                    "collect_all": True,
+                                    "timeout": 4.0,
+                                },
+                            },
+                            "scan": {
+                                "summary": "Scan 2.4 GHz networks (STA mode)",
+                                "value": {
+                                    "command": "AT+WSCAN",
+                                    "collect_all": True,
+                                    "timeout": 6.0,
+                                },
+                            },
+                            "ping": {
+                                "summary": "Check internet reachability",
+                                "value": {
+                                    "command": "AT+PING=8.8.8.8",
+                                    "timeout": 3.0,
+                                },
+                            },
+                            "wskey_redacted": {
+                                "summary": "Read the stored Wi-Fi key (redacted)",
+                                "value": {
+                                    "command": "AT+WSKEY",
+                                    "redact": True,
+                                },
+                            },
+                        },
+                    }
+                },
+            },
+            "responses": {
+                "200": {
+                    "description": "AT reply",
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/AtCommandResponse"
+                            },
+                            "examples": {
+                                "wmode": {
+                                    "summary": "AP or STA mode",
+                                    "value": {
+                                        "ok": True,
+                                        "kit": "downstairs-office",
+                                        "host": "192.168.100.10",
+                                        "command": "AT+WMODE",
+                                        "wire": "AT+WMODE\r",
+                                        "handshake": ["+ERR=-1"],
+                                        "replies": [
+                                            {
+                                                "source": "192.168.100.10",
+                                                "text": "+ok=STA",
+                                                "hex": "2b6f6b3d5354410d0a0d0a",
+                                            }
+                                        ],
+                                        "text": "+ok=STA",
+                                        "redacted": False,
+                                    },
+                                },
+                                "at_h": {
+                                    "summary": "Collected help output",
+                                    "value": {
+                                        "ok": True,
+                                        "kit": "downstairs-office",
+                                        "host": "192.168.100.10",
+                                        "command": "AT+H",
+                                        "wire": "AT+H\r",
+                                        "handshake": ["+ERR=-1"],
+                                        "replies": [
+                                            {
+                                                "source": "192.168.100.10",
+                                                "text": '   AT+: NoNE command, reply "+ok".',
+                                                "hex": "20202041542b3a204e6f4e4520636f6d6d616e642c207265706c7920222b6f6b222e0d0a",
+                                            },
+                                            {
+                                                "source": "192.168.100.10",
+                                                "text": "   AT+WMODE: Set/Get the WIFI Operation Mode (AP or STA).",
+                                                "hex": "20202041542b574d4f44453a205365742f476574207468652057494649204f7065726174696f6e204d6f646520284150206f7220535441292e0d0a",
+                                            },
+                                        ],
+                                        "text": '   AT+: NoNE command, reply "+ok".\n   AT+WMODE: Set/Get the WIFI Operation Mode (AP or STA).',
+                                        "redacted": False,
+                                    },
+                                },
+                                "wskey": {
+                                    "summary": "Key is masked by default",
+                                    "value": {
+                                        "ok": True,
+                                        "kit": "downstairs-office",
+                                        "host": "192.168.100.10",
+                                        "command": "AT+WSKEY",
+                                        "wire": "AT+WSKEY\r",
+                                        "handshake": ["+ERR=-1"],
+                                        "replies": [
+                                            {
+                                                "source": "192.168.100.10",
+                                                "text": "+ok=WPA2PSK,AES,<redacted>",
+                                            }
+                                        ],
+                                        "text": "+ok=WPA2PSK,AES,<redacted>",
+                                        "redacted": True,
+                                    },
+                                },
+                            },
+                        }
+                    },
+                },
+                "400": ERROR_RESPONSE,
+                "404": ERROR_RESPONSE,
+                "502": ERROR_RESPONSE,
+                "504": ERROR_RESPONSE,
             },
         }
     },
