@@ -12,6 +12,7 @@ import com.intelsensorkit.app.data.AtUdpSession
 import com.intelsensorkit.app.data.BaseTools
 import com.intelsensorkit.app.data.BaseToolsClient
 import com.intelsensorkit.app.data.BaseWebLogin
+import com.intelsensorkit.app.data.WifiNetwork
 import java.io.IOException
 import java.net.InetAddress
 import java.text.SimpleDateFormat
@@ -38,7 +39,7 @@ data class BaseToolsState(
     val atCommand: String = "HF-A11ASSISTHREAD",
     val atTerminator: AtTerminator = AtTerminator.CR,
     val atTransport: AtTransport = AtTransport.UDP,
-    val atBroadcast: Boolean = true,
+    val atBroadcast: Boolean = false,
     val atOutput: String = "",
     val lastSource: String? = null,
     val autoAck: Boolean = true,
@@ -46,6 +47,13 @@ data class BaseToolsState(
     val firmwareName: String? = null,
     val firmwareSize: Long = 0,
     val firmwareData: ByteArray? = null,
+    val wifiSsid: String = "",
+    val wifiPassword: String = "",
+    val wifiSecurity: Int = BaseTools.DEFAULT_SECURITY,
+    val wifiEncryption: Int = BaseTools.DEFAULT_ENCRYPTION,
+    val wifiMac: String? = null,
+    val wifiNetworks: List<WifiNetwork> = emptyList(),
+    val wifiAck: String? = null,
 )
 
 class BaseToolsViewModel(application: Application) : AndroidViewModel(application) {
@@ -131,6 +139,137 @@ class BaseToolsViewModel(application: Application) : AndroidViewModel(applicatio
         _state.update { it.copy(message = null, error = null) }
     }
 
+    fun setWifiSsid(value: String) {
+        _state.update { it.copy(wifiSsid = value, error = null) }
+    }
+
+    fun setWifiPassword(value: String) {
+        _state.update { it.copy(wifiPassword = value, error = null) }
+    }
+
+    fun setWifiSecurity(value: Int) {
+        _state.update { it.copy(wifiSecurity = value, error = null) }
+    }
+
+    fun setWifiEncryption(value: Int) {
+        _state.update { it.copy(wifiEncryption = value, error = null) }
+    }
+
+    fun scanWifi() {
+        if (_state.value.busy) return
+        _state.update {
+            it.copy(busy = true, message = null, error = null, wifiAck = null)
+        }
+        viewModelScope.launch {
+            try {
+                val host = BaseTools.normalizeHost(_state.value.host)
+                    .substringBefore(':')
+                val discovery = withContext(Dispatchers.IO) {
+                    client.discoverBase(host)
+                }
+                if (discovery == null) {
+                    _state.update {
+                        it.copy(
+                            busy = false,
+                            error = "No discovery reply at $host:${BaseTools.AT_PORT}. " +
+                                "Connect the phone to the base AP (10.10.100.x) " +
+                                "and set the base address to ${BaseTools.DEFAULT_HOST}.",
+                        )
+                    }
+                    return@launch
+                }
+                val mac = BaseTools.parseMac(discovery.mac)
+                val networks = withContext(Dispatchers.IO) {
+                    client.scanWifi(host, mac)
+                }
+                _state.update {
+                    it.copy(
+                        busy = false,
+                        wifiMac = discovery.mac,
+                        wifiNetworks = networks,
+                        message = if (networks.isEmpty()) {
+                            null
+                        } else {
+                            "Found ${networks.size} network(s)"
+                        },
+                        error = if (networks.isEmpty()) {
+                            "No networks returned. The base may still be " +
+                                "booting; wait a few seconds and scan again."
+                        } else {
+                            null
+                        },
+                    )
+                }
+            } catch (error: Throwable) {
+                _state.update { it.copy(busy = false, error = describe(error)) }
+            }
+        }
+    }
+
+    fun joinWifi() {
+        if (_state.value.busy) return
+        val ssid = _state.value.wifiSsid.trim()
+        val password = _state.value.wifiPassword
+        if (ssid.isEmpty()) {
+            _state.update { it.copy(error = "Enter the Wi-Fi SSID") }
+            return
+        }
+        if (_state.value.wifiSecurity != 0 && password.isEmpty()) {
+            _state.update { it.copy(error = "Enter the Wi-Fi password") }
+            return
+        }
+        _state.update {
+            it.copy(busy = true, message = null, error = null, wifiAck = null)
+        }
+        viewModelScope.launch {
+            try {
+                val host = BaseTools.normalizeHost(_state.value.host)
+                    .substringBefore(':')
+                val discovery = withContext(Dispatchers.IO) {
+                    client.discoverBase(host)
+                }
+                if (discovery == null) {
+                    _state.update {
+                        it.copy(
+                            busy = false,
+                            error = "No discovery reply at $host:${BaseTools.AT_PORT}. " +
+                                "Check the base AP and address.",
+                        )
+                    }
+                    return@launch
+                }
+                val mac = BaseTools.parseMac(discovery.mac)
+                val result = withContext(Dispatchers.IO) {
+                    client.joinWifi(
+                        host = host,
+                        mac = mac,
+                        ssid = ssid,
+                        password = password,
+                        security = _state.value.wifiSecurity,
+                        encryption = _state.value.wifiEncryption,
+                    )
+                }
+                _state.update {
+                    it.copy(
+                        busy = false,
+                        wifiMac = discovery.mac,
+                        wifiAck = result.ackHex,
+                        message = if (result.ok) {
+                            "Join ACK received. The base is switching to STA; " +
+                                "reconnect the phone to $ssid."
+                        } else {
+                            null
+                        },
+                        error = if (result.ok) null else result.message,
+                        wifiPassword = if (result.ok) "" else it.wifiPassword,
+                    )
+                }
+            } catch (error: Throwable) {
+                _state.update { it.copy(busy = false, error = describe(error)) }
+            }
+        }
+    }
+
     private suspend fun discoverOnly(session: AtUdpSession): String? {
         val payload = BaseTools.atPayload("HF-A11ASSISTHREAD", AtTerminator.NONE)
         val host = BaseTools.normalizeHost(_state.value.host).substringBefore(':')
@@ -145,17 +284,29 @@ class BaseToolsViewModel(application: Application) : AndroidViewModel(applicatio
         var source = unicast.firstOrNull()?.source
         if (source != null) {
             appendAt("HF-A11ASSISTHREAD", unicast)
-        } else {
+        } else if (_state.value.atBroadcast) {
             val broadcast = withContext(Dispatchers.IO) {
                 session.send(
                     payload = payload,
                     timeoutMillis = 1_200,
                     address = InetAddress.getByName("255.255.255.255"),
                     collectAll = false,
+                    filterSource = false,
                 )
             }
             source = broadcast.firstOrNull()?.source
             appendAt("HF-A11ASSISTHREAD (broadcast)", broadcast)
+        } else {
+            appendAt(
+                "HF-A11ASSISTHREAD",
+                listOf(
+                    AtResponse(
+                        host,
+                        "no reply; broadcast fallback is off",
+                        comment = true,
+                    ),
+                ),
+            )
         }
         if (source != null) {
             _state.update { it.copy(lastSource = source) }
@@ -165,17 +316,25 @@ class BaseToolsViewModel(application: Application) : AndroidViewModel(applicatio
 
     private suspend fun prepareAt(session: AtUdpSession): String? {
         val source = discoverOnly(session) ?: return null
-        withContext(Dispatchers.IO) {
-            session.sendOnly(
-                BaseTools.atPayload("+ok", AtTerminator.NONE),
-                InetAddress.getByName(source),
+        val handshake = withContext(Dispatchers.IO) {
+            session.send(
+                payload = BaseTools.atPayload("+ok", AtTerminator.NONE),
+                timeoutMillis = 250,
+                address = InetAddress.getByName(source),
+                collectAll = true,
             )
         }
-        delay(100)
+        delay(50)
         _state.update { it.copy(atModeReady = true) }
+        val detail = if (handshake.isEmpty()) {
+            "sent; no reply"
+        } else {
+            "handshake reply discarded: " +
+                handshake.joinToString(" | ") { it.text }
+        }
         appendAt(
-            "+ok (silent)",
-            listOf(AtResponse(source, "sent; no reply expected", comment = true)),
+            "+ok (handshake)",
+            listOf(AtResponse(source, detail, comment = true)),
         )
         return source
     }
@@ -190,14 +349,17 @@ class BaseToolsViewModel(application: Application) : AndroidViewModel(applicatio
     private suspend fun sendOnCurrentSession(
         command: String,
         terminator: AtTerminator,
+        collectAll: Boolean = false,
+        timeoutMillis: Int = 1_500,
     ): List<AtResponse> {
         val source = _state.value.lastSource ?: return emptyList()
         val session = ensureAtSession(atPort())
         return withContext(Dispatchers.IO) {
             session.send(
                 payload = BaseTools.atPayload(command, terminator),
-                timeoutMillis = 1_500,
+                timeoutMillis = timeoutMillis,
                 address = InetAddress.getByName(source),
+                collectAll = collectAll,
             )
         }
     }
@@ -205,28 +367,39 @@ class BaseToolsViewModel(application: Application) : AndroidViewModel(applicatio
     private suspend fun sendAtWithFreshHandshake(
         command: String,
         terminator: AtTerminator,
+        collectAll: Boolean = false,
+        timeoutMillis: Int = 1_500,
     ): List<AtResponse> {
         val payload = BaseTools.atPayload(command, terminator)
         val session = newAtSession()
         val source = discoverOnly(session) ?: return emptyList()
-        withContext(Dispatchers.IO) {
-            session.sendOnly(
-                BaseTools.atPayload("+ok", AtTerminator.NONE),
-                InetAddress.getByName(source),
+        val handshake = withContext(Dispatchers.IO) {
+            session.send(
+                payload = BaseTools.atPayload("+ok", AtTerminator.NONE),
+                timeoutMillis = 250,
+                address = InetAddress.getByName(source),
+                collectAll = true,
             )
         }
-        delay(100)
+        delay(50)
         val responses = withContext(Dispatchers.IO) {
             session.send(
                 payload = payload,
-                timeoutMillis = 1_500,
+                timeoutMillis = timeoutMillis,
                 address = InetAddress.getByName(source),
+                collectAll = collectAll,
             )
         }
         _state.update { it.copy(lastSource = source, atModeReady = true) }
+        val detail = if (handshake.isEmpty()) {
+            "sent; no reply"
+        } else {
+            "handshake reply discarded: " +
+                handshake.joinToString(" | ") { it.text }
+        }
         appendAt(
-            "+ok (silent)",
-            listOf(AtResponse(source, "sent; no reply expected", comment = true)),
+            "+ok (handshake)",
+            listOf(AtResponse(source, detail, comment = true)),
         )
         return responses
     }
@@ -343,16 +516,22 @@ class BaseToolsViewModel(application: Application) : AndroidViewModel(applicatio
                     }
                     return@launch
                 }
+                val collectAll = request.equals("AT+H", ignoreCase = true)
+                val timeoutMillis = if (collectAll) 4_000 else 1_500
                 val direct = _state.value.atModeReady && _state.value.lastSource != null
                 val responses = if (direct) {
                     sendOnCurrentSession(
                         request,
                         _state.value.atTerminator,
+                        collectAll = collectAll,
+                        timeoutMillis = timeoutMillis,
                     )
                 } else {
                     sendAtWithFreshHandshake(
                         request,
                         _state.value.atTerminator,
+                        collectAll = collectAll,
+                        timeoutMillis = timeoutMillis,
                     )
                 }
                 appendAt(request, responses)

@@ -105,7 +105,7 @@ class BaseToolsTest {
             val packet = DatagramPacket(buffer, buffer.size)
             server.receive(packet)
             request = String(packet.data, 0, packet.length, Charsets.US_ASCII)
-            val response = "HF-A11ASSISTHREAD,10.10.100.254,accf23787fd3"
+            val response = "HF-A11ASSISTHREAD,10.10.100.254,aabbccddeeff"
                 .toByteArray(Charsets.US_ASCII)
             server.send(
                 DatagramPacket(response, response.size, packet.address, packet.port),
@@ -124,7 +124,7 @@ class BaseToolsTest {
             assertEquals("HF-A11ASSISTHREAD", request)
             assertEquals(1, responses.size)
             assertEquals(
-                "HF-A11ASSISTHREAD,10.10.100.254,accf23787fd3",
+                "HF-A11ASSISTHREAD,10.10.100.254,aabbccddeeff",
                 responses.single().text,
             )
         } finally {
@@ -174,6 +174,48 @@ class BaseToolsTest {
             )
             assertEquals("+ok", ack.single().text)
             assertEquals(firstPort, secondPort)
+        } finally {
+            thread.join(3_000)
+            session.close()
+            server.close()
+        }
+    }
+
+    @Test
+    fun atSessionCollectsAllDatagrams() {
+        val server = DatagramSocket(0, InetAddress.getByName("127.0.0.1"))
+        server.soTimeout = 3_000
+        val thread = Thread {
+            val buffer = ByteArray(256)
+            val packet = DatagramPacket(buffer, buffer.size)
+            server.receive(packet)
+            repeat(3) { index ->
+                val reply = "line$index".toByteArray(Charsets.US_ASCII)
+                server.send(
+                    DatagramPacket(
+                        reply,
+                        reply.size,
+                        packet.address,
+                        packet.port,
+                    ),
+                )
+            }
+        }
+        thread.start()
+        val session = BaseToolsClient().openUdpSession(server.localPort)
+        try {
+            val responses = session.send(
+                "AT+H\r".toByteArray(Charsets.US_ASCII),
+                timeoutMillis = 500,
+                address = InetAddress.getByName("127.0.0.1"),
+                collectAll = true,
+            )
+
+            assertEquals(3, responses.size)
+            assertEquals(
+                listOf("line0", "line1", "line2"),
+                responses.map { it.text },
+            )
         } finally {
             thread.join(3_000)
             session.close()

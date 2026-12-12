@@ -382,7 +382,10 @@ private fun KitCard(
                 }
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 Button(
                     onClick = onTurnOn,
                     enabled = !busy,
@@ -393,6 +396,11 @@ private fun KitCard(
                     enabled = !busy,
                     modifier = Modifier.weight(1f),
                 ) { Text("Off") }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 OutlinedButton(
                     onClick = onResync,
                     enabled = !busy,

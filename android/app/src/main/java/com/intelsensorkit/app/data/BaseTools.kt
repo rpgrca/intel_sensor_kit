@@ -38,6 +38,25 @@ data class AtResponse(
     val comment: Boolean = false,
 )
 
+data class BaseDiscovery(
+    val ip: String,
+    val mac: String,
+    val model: String,
+)
+
+data class WifiNetwork(
+    val ssid: String,
+    val security: Int,
+    val encryption: Int,
+    val rssi: Int,
+)
+
+data class WifiJoinResult(
+    val ok: Boolean,
+    val ackHex: String?,
+    val message: String,
+)
+
 /**
  * A long-lived UDP socket for the discovery handshake.
  *
@@ -54,6 +73,7 @@ class AtUdpSession internal constructor(
         timeoutMillis: Int,
         address: InetAddress,
         collectAll: Boolean = false,
+        filterSource: Boolean = true,
     ): List<AtResponse> {
         require(timeoutMillis > 0) { "timeout must be positive" }
         val results = mutableListOf<AtResponse>()
@@ -70,6 +90,7 @@ class AtUdpSession internal constructor(
             } catch (_: SocketTimeoutException) {
                 break
             }
+            if (filterSource && packet.address != address) continue
             val text = String(
                 packet.data,
                 0,
@@ -128,6 +149,16 @@ object BaseTools {
     const val MAX_FIRMWARE_BYTES = 8 * 1024 * 1024
     const val USER_AGENT = "IntelSensorKit/0.1"
 
+    // Binary Solidmation/Habeetat protocol (UDP 20910).
+    const val PROTOCOL_PORT = 20910
+    const val JOIN_COMMAND = 161
+    const val ACK_COMMAND = 0x80
+    const val SUBCMD_JOIN = 3
+    const val SUBCMD_SCAN = 5
+    const val SUBCMD_SCAN_RESPONSE = 6
+    const val DEFAULT_SECURITY = 3 // WPA2
+    const val DEFAULT_ENCRYPTION = 4 // AES
+
     fun normalizeHost(raw: String): String {
         val value = raw.trim()
         require(value.isNotEmpty()) { "base address is required" }
@@ -169,6 +200,100 @@ object BaseTools {
             password = body.substring(separator + 1),
         )
     }
+
+    fun parseMac(raw: String): ByteArray {
+        val hex = raw.replace(":", "").replace("-", "").replace(".", "").trim()
+        require(
+            hex.length == 12 &&
+                hex.all { it.isDigit() || it.lowercaseChar() in 'a'..'f' },
+        ) { "invalid MAC: $raw" }
+        return ByteArray(6) { index ->
+            hex.substring(index * 2, index * 2 + 2).toInt(16).toByte()
+        }
+    }
+
+    fun normalizeMac(raw: String): String =
+        parseMac(raw).joinToString(":") { "%02X".format(it.toInt() and 0xFF) }
+
+    fun parseDiscovery(raw: String): BaseDiscovery? {
+        val parts = raw.trim().split(',')
+        val mac = parts.firstOrNull { part ->
+            val hex = part.replace(":", "").replace("-", "").replace(".", "").trim()
+            hex.length == 12 &&
+                hex.all { it.isDigit() || it.lowercaseChar() in 'a'..'f' }
+        } ?: return null
+        val ip = parts.firstOrNull {
+            it.matches(Regex("\\d{1,3}(\\.\\d{1,3}){3}"))
+        }.orEmpty()
+        val model = parts.firstOrNull {
+            it.isNotBlank() &&
+                it != mac &&
+                it != ip &&
+                !it.equals("HF-A11ASSISTHREAD", ignoreCase = true)
+        } ?: "HPA-4911"
+        return BaseDiscovery(ip = ip, mac = normalizeMac(mac), model = model)
+    }
+
+    fun buildHeader(mac: ByteArray, command: Int, sequence: Int = 1): ByteArray {
+        require(mac.size == 6) { "MAC must be 6 bytes" }
+        require(sequence in 0..255) { "sequence out of range" }
+        val packet = ByteArray(17)
+        mac.copyInto(packet, destinationOffset = 7)
+        packet[13] = sequence.toByte()
+        packet[16] = command.toByte()
+        return packet
+    }
+
+    fun buildScanPacket(mac: ByteArray, sequence: Int = 1): ByteArray =
+        buildHeader(mac, JOIN_COMMAND, sequence) +
+            byteArrayOf(SUBCMD_SCAN.toByte())
+
+    fun buildJoinPacket(
+        mac: ByteArray,
+        ssid: String,
+        password: String,
+        security: Int = DEFAULT_SECURITY,
+        encryption: Int = DEFAULT_ENCRYPTION,
+        sequence: Int = 1,
+    ): ByteArray {
+        require(ssid.isNotBlank()) { "SSID is required" }
+        require(security in 0..255) { "security out of range" }
+        require(encryption in 0..255) { "encryption out of range" }
+        val ssidBytes = ssid.toByteArray(Charsets.UTF_8).copyOf(33)
+        val keyBytes = password.toByteArray(Charsets.UTF_8).copyOf(33)
+        val payload = ByteArray(1 + 33 + 1 + 1 + 33)
+        payload[0] = SUBCMD_JOIN.toByte()
+        ssidBytes.copyInto(payload, destinationOffset = 1)
+        payload[34] = security.toByte()
+        payload[35] = encryption.toByte()
+        keyBytes.copyInto(payload, destinationOffset = 36)
+        return buildHeader(mac, JOIN_COMMAND, sequence) + payload
+    }
+
+    fun parseScanResponse(data: ByteArray): WifiNetwork? {
+        if (data.size < 54) return null
+        if ((data[16].toInt() and 0xFF) != JOIN_COMMAND) return null
+        if ((data[17].toInt() and 0xFF) != SUBCMD_SCAN_RESPONSE) return null
+        val ssid = String(data, 18, 32, Charsets.UTF_8)
+            .trimEnd('\u0000')
+            .trim()
+        if (ssid.isEmpty()) return null
+        return WifiNetwork(
+            ssid = ssid,
+            security = data[51].toInt() and 0xFF,
+            encryption = data[52].toInt() and 0xFF,
+            rssi = data[53].toInt() and 0xFF,
+        )
+    }
+
+    fun isAck(data: ByteArray, sequence: Int? = null): Boolean {
+        if (data.size != 17) return false
+        if ((data[16].toInt() and 0xFF) != ACK_COMMAND) return false
+        return sequence == null || (data[13].toInt() and 0xFF) == sequence
+    }
+
+    fun hex(data: ByteArray): String =
+        data.joinToString(" ") { "%02x".format(it.toInt() and 0xFF) }
 
     fun multipartBody(
         data: ByteArray,
@@ -300,6 +425,171 @@ class BaseToolsClient(
         val socket = DatagramSocket()
         socket.broadcast = true
         return AtUdpSession(socket, port)
+    }
+
+    /**
+     * Discover the base MAC from the HF module's `HF-A11ASSISTHREAD` reply.
+     * The binary join protocol needs the destination MAC.
+     */
+    fun discoverBase(
+        host: String,
+        port: Int = BaseTools.AT_PORT,
+        timeoutMillis: Int = 1_500,
+        attempts: Int = 2,
+    ): BaseDiscovery? {
+        val target = BaseTools.normalizeHost(host).substringBefore(':')
+        val address = InetAddress.getByName(target)
+        val payload = BaseTools.atPayload(
+            "HF-A11ASSISTHREAD",
+            AtTerminator.NONE,
+        )
+        repeat(attempts) {
+            val socket = DatagramSocket()
+            socket.soTimeout = timeoutMillis
+            try {
+                socket.send(DatagramPacket(payload, payload.size, address, port))
+                while (true) {
+                    val buffer = ByteArray(1024)
+                    val packet = DatagramPacket(buffer, buffer.size)
+                    try {
+                        socket.receive(packet)
+                    } catch (_: SocketTimeoutException) {
+                        break
+                    }
+                    if (packet.address != address) continue
+                    val text = String(
+                        packet.data,
+                        0,
+                        packet.length,
+                        Charsets.UTF_8,
+                    )
+                    val discovery = BaseTools.parseDiscovery(text)
+                    if (discovery != null) return discovery
+                }
+            } finally {
+                socket.close()
+            }
+        }
+        return null
+    }
+
+    /** Ask the base MCU for visible 2.4 GHz networks (subcommand 5). */
+    fun scanWifi(
+        host: String,
+        mac: ByteArray,
+        timeoutMillis: Int = 6_000,
+        sequence: Int = 1,
+        port: Int = BaseTools.PROTOCOL_PORT,
+    ): List<WifiNetwork> {
+        val target = BaseTools.normalizeHost(host).substringBefore(':')
+        val address = InetAddress.getByName(target)
+        val packet = BaseTools.buildScanPacket(mac, sequence)
+        val socket = DatagramSocket()
+        socket.soTimeout = 500
+        val networks = linkedMapOf<String, WifiNetwork>()
+        val deadline = System.currentTimeMillis() + timeoutMillis
+        try {
+            socket.send(
+                DatagramPacket(
+                    packet,
+                    packet.size,
+                    address,
+                    port,
+                ),
+            )
+            while (System.currentTimeMillis() < deadline) {
+                val buffer = ByteArray(2048)
+                val response = DatagramPacket(buffer, buffer.size)
+                try {
+                    socket.receive(response)
+                } catch (_: SocketTimeoutException) {
+                    if (networks.isNotEmpty()) break
+                    continue
+                }
+                if (response.address != address) continue
+                val data = response.data.copyOf(response.length)
+                if (BaseTools.isAck(data, sequence)) break
+                val network = BaseTools.parseScanResponse(data) ?: continue
+                val previous = networks[network.ssid]
+                if (previous == null || network.rssi > previous.rssi) {
+                    networks[network.ssid] = network
+                }
+            }
+        } finally {
+            socket.close()
+        }
+        return networks.values.sortedByDescending { it.rssi }
+    }
+
+    /**
+     * Send the MCU's binary Wi-Fi join (subcommand 3) and wait for the
+     * 17-byte `0x80` acknowledgment. This is the local provisioning step the
+     * AT commands cannot perform.
+     */
+    fun joinWifi(
+        host: String,
+        mac: ByteArray,
+        ssid: String,
+        password: String,
+        security: Int = BaseTools.DEFAULT_SECURITY,
+        encryption: Int = BaseTools.DEFAULT_ENCRYPTION,
+        attempts: Int = 3,
+        timeoutMillis: Int = 2_000,
+        port: Int = BaseTools.PROTOCOL_PORT,
+    ): WifiJoinResult {
+        val target = BaseTools.normalizeHost(host).substringBefore(':')
+        val address = InetAddress.getByName(target)
+        repeat(attempts) { attempt ->
+            val sequence = attempt + 1
+            val packet = BaseTools.buildJoinPacket(
+                mac = mac,
+                ssid = ssid,
+                password = password,
+                security = security,
+                encryption = encryption,
+                sequence = sequence,
+            )
+            val socket = DatagramSocket()
+            socket.soTimeout = timeoutMillis
+            try {
+                socket.send(
+                    DatagramPacket(
+                        packet,
+                        packet.size,
+                        address,
+                        port,
+                    ),
+                )
+                val deadline = System.currentTimeMillis() + timeoutMillis
+                while (System.currentTimeMillis() < deadline) {
+                    val buffer = ByteArray(1024)
+                    val response = DatagramPacket(buffer, buffer.size)
+                    try {
+                        socket.receive(response)
+                    } catch (_: SocketTimeoutException) {
+                        break
+                    }
+                    if (response.address != address) continue
+                    val data = response.data.copyOf(response.length)
+                    if (BaseTools.isAck(data, sequence)) {
+                        return WifiJoinResult(
+                            ok = true,
+                            ackHex = BaseTools.hex(data),
+                            message = "Join ACK received (0x80)",
+                        )
+                    }
+                }
+            } finally {
+                socket.close()
+            }
+        }
+        return WifiJoinResult(
+            ok = false,
+            ackHex = null,
+            message = "No join ACK after $attempts attempts. The base may " +
+                "still have rebooted; reconnect to the home Wi-Fi and check " +
+                "the router.",
+        )
     }
 
     fun sendAtCommand(

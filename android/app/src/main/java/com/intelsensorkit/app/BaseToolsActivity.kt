@@ -7,6 +7,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -33,6 +34,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -40,6 +43,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -58,6 +62,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.intelsensorkit.app.data.AtTerminator
 import com.intelsensorkit.app.data.AtTransport
 import com.intelsensorkit.app.data.BaseTools
+import com.intelsensorkit.app.ui.BaseToolsState
 import com.intelsensorkit.app.ui.BaseToolsViewModel
 import com.intelsensorkit.app.ui.IntelSensorKitTheme
 import java.util.Locale
@@ -85,6 +90,8 @@ private fun BaseToolsScreen(
     val context = LocalContext.current
     var revealPassword by remember { mutableStateOf(false) }
     var confirmFlash by remember { mutableStateOf(false) }
+    var tab by rememberSaveable { mutableStateOf(0) }
+    var confirmJoin by remember { mutableStateOf(false) }
     val pickFirmware = androidx.activity.compose.rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),
     ) { uri ->
@@ -136,15 +143,37 @@ private fun BaseToolsScreen(
                         ) { Text(BaseTools.MODULE_HOST) }
                     }
                     Text(
-                        "Connect the phone to the base AP first. The page is usually " +
-                            "${BaseTools.DEFAULT_HOST}/iweb.html or " +
-                            "${BaseTools.MODULE_HOST}/iweb.html.",
+                        "Use ${BaseTools.DEFAULT_HOST} while the phone is on the " +
+                            "base AP, or the base's LAN address once it is on the " +
+                            "home Wi-Fi. AP hosts are ${BaseTools.DEFAULT_HOST} " +
+                            "and ${BaseTools.MODULE_HOST}; the web page is " +
+                            "/iweb.html.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
 
+            TabRow(selectedTabIndex = tab) {
+                Tab(
+                    selected = tab == 0,
+                    onClick = { tab = 0 },
+                    text = { Text("Wi-Fi setup") },
+                )
+                Tab(
+                    selected = tab == 1,
+                    onClick = { tab = 1 },
+                    text = { Text("Advanced") },
+                )
+            }
+
+            if (tab == 0) {
+                WifiSetupCard(
+                    state = state,
+                    viewModel = viewModel,
+                    onRequestJoin = { confirmJoin = true },
+                )
+            } else {
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(
                     modifier = Modifier.padding(16.dp),
@@ -268,10 +297,12 @@ private fun BaseToolsScreen(
                     )
                     Text(
                         "Send any command to the HF-LPB100. Discovery is a short " +
-                            "handshake: HF-A11ASSISTHREAD, then a silent +ok, then " +
-                            "the AT command on the same UDP session. AT commands " +
-                            "must use CR only. After +ok, send immediately; the status " +
-                            "line shows when AT mode is ready.",
+                            "handshake: HF-A11ASSISTHREAD, then +ok, then the AT " +
+                            "command on the same UDP session. The +ok reply (often " +
+                            "+ERR=-1 on this firmware) is read and discarded so it " +
+                            "cannot shift the next command. AT+H is collected until " +
+                            "quiet. Broadcast is off by default; turn it on only " +
+                            "when you intentionally want every base to answer.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -516,6 +547,7 @@ private fun BaseToolsScreen(
                     ) { Text("Flash firmware") }
                 }
             }
+            }
 
             if (state.busy) {
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
@@ -567,6 +599,35 @@ private fun BaseToolsScreen(
         }
     }
 
+    if (confirmJoin) {
+        AlertDialog(
+            onDismissRequest = { confirmJoin = false },
+            title = { Text("Join ${state.wifiSsid}?") },
+            text = {
+                Text(
+                    "The base will reboot and the BGH setup AP will disappear. " +
+                        "Reconnect the phone to ${state.wifiSsid} and check the " +
+                        "router or the daemon Resync button.\n\n" +
+                        "The Wi-Fi password is sent only to the base over local " +
+                        "UDP and is not written to the AT log.",
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmJoin = false
+                        viewModel.joinWifi()
+                    },
+                ) { Text("Join") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmJoin = false }) {
+                    Text("Cancel")
+                }
+            },
+        )
+    }
+
     if (confirmFlash) {
         val name = state.firmwareName ?: "firmware"
         AlertDialog(
@@ -596,6 +657,193 @@ private fun BaseToolsScreen(
             },
         )
     }
+}
+
+@Composable
+private fun WifiSetupCard(
+    state: BaseToolsState,
+    viewModel: BaseToolsViewModel,
+    onRequestJoin: () -> Unit,
+) {
+    var revealWifiPassword by remember { mutableStateOf(false) }
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text("Wi-Fi setup", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "Connect the phone to the base AP (BGH-…). The base is " +
+                    "${BaseTools.DEFAULT_HOST} in AP mode. After Join, the AP " +
+                    "disappears; reconnect the phone to your home 2.4 GHz Wi-Fi.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                "Join sends the binary subcommand 3 to the base MCU and waits " +
+                    "for the 0x80 acknowledgment. AT+WSSSID/WSKEY only change " +
+                    "the Wi-Fi module and do not finish provisioning.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedButton(
+                    onClick = viewModel::scanWifi,
+                    enabled = !state.busy,
+                ) { Text("Scan networks") }
+                Text(
+                    state.wifiMac?.let { "MAC $it" } ?: "MAC unknown",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            if (state.wifiNetworks.isNotEmpty()) {
+                Text(
+                    "Tap a network to fill the fields",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                state.wifiNetworks.forEach { network ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                viewModel.setWifiSsid(network.ssid)
+                                viewModel.setWifiSecurity(network.security)
+                                viewModel.setWifiEncryption(network.encryption)
+                            }
+                            .padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            network.ssid,
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            "${securityLabel(network.security)}/" +
+                                "${encryptionLabel(network.encryption)} · " +
+                                "${network.rssi}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                HorizontalDivider()
+            }
+            OutlinedTextField(
+                value = state.wifiSsid,
+                onValueChange = viewModel::setWifiSsid,
+                label = { Text("SSID") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedTextField(
+                value = state.wifiPassword,
+                onValueChange = viewModel::setWifiPassword,
+                label = { Text("Wi-Fi password") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                    keyboardType = KeyboardType.Password,
+                ),
+                visualTransformation = if (revealWifiPassword) {
+                    VisualTransformation.None
+                } else {
+                    PasswordVisualTransformation()
+                },
+                trailingIcon = {
+                    TextButton(
+                        onClick = { revealWifiPassword = !revealWifiPassword },
+                    ) {
+                        Text(if (revealWifiPassword) "Hide" else "Show")
+                    }
+                },
+            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    "Security",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                FilterChip(
+                    selected = state.wifiSecurity == 0,
+                    onClick = { viewModel.setWifiSecurity(0) },
+                    label = { Text("Open") },
+                )
+                FilterChip(
+                    selected = state.wifiSecurity == 3,
+                    onClick = { viewModel.setWifiSecurity(3) },
+                    label = { Text("WPA2") },
+                )
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    "Encryption",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                FilterChip(
+                    selected = state.wifiEncryption == 0,
+                    onClick = { viewModel.setWifiEncryption(0) },
+                    label = { Text("None") },
+                )
+                FilterChip(
+                    selected = state.wifiEncryption == 3,
+                    onClick = { viewModel.setWifiEncryption(3) },
+                    label = { Text("TKIP") },
+                )
+                FilterChip(
+                    selected = state.wifiEncryption == 4,
+                    onClick = { viewModel.setWifiEncryption(4) },
+                    label = { Text("AES") },
+                )
+            }
+            Button(
+                onClick = onRequestJoin,
+                enabled = !state.busy && state.wifiSsid.isNotBlank(),
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("Join network") }
+            state.wifiAck?.let { ack ->
+                Text(
+                    "ACK: $ack",
+                    style = MaterialTheme.typography.bodySmall,
+                    fontFamily = FontFamily.Monospace,
+                )
+            }
+            Text(
+                "No ACK but the AP disappears? The base probably joined anyway. " +
+                    "Reconnect the phone to the home Wi-Fi and check the router " +
+                    "or the daemon Resync button.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+private fun securityLabel(value: Int): String = when (value) {
+    0 -> "Open"
+    3 -> "WPA2"
+    4 -> "WPA3"
+    else -> "sec $value"
+}
+
+private fun encryptionLabel(value: Int): String = when (value) {
+    0 -> "None"
+    3 -> "TKIP"
+    4 -> "AES"
+    else -> "enc $value"
 }
 
 @Composable
