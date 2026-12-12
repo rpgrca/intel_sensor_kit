@@ -144,7 +144,7 @@ class BaseToolsTest {
             val first = DatagramPacket(buffer, buffer.size)
             server.receive(first)
             firstPort = first.port
-            val reply = "10.10.100.254,ACCF23787FD2,HPA-4911"
+            val reply = "10.10.100.254,AABBCCDDEEFF,HPA-4911"
                 .toByteArray(Charsets.US_ASCII)
             server.send(
                 DatagramPacket(reply, reply.size, first.address, first.port),
