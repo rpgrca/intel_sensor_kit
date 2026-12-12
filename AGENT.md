@@ -24,8 +24,8 @@ BGH/Solidmation Smart Control Kit (HPA-4911) ecosystem:
 
 At the end of this session:
 
-- Python test suite: **341 passed, 75 subtests, 96% coverage**, `ruff` clean.
-- Android JVM tests: **32 passed**; debug APK built and installed on the phone.
+- Python test suite: **346 passed, 76 subtests, 96% coverage**, `ruff` clean.
+- Android JVM tests: **33 passed**; debug APK built and installed on the phone.
 - Daemon runs as a systemd user service with lingering enabled.
 - SQLite history lives outside the repository.
 - Android app is live over the home LAN and the report page works on the phone.
@@ -229,11 +229,18 @@ With the daemon running:
 - Kits: `GET /kits`, `GET /kits/{name}`
 - History: `GET /kits/{name}/history?limit=100`
 - Report: `GET /kits/{name}/report?from=&to=`
+- Resync: `POST /kits/{name}/resync` (subscribe + enumerate + poll)
 - SSE: `GET /events`
 - OpenAPI: `GET /openapi.json`; Swagger UI: `GET /docs`
 
 Authentication is `Authorization: Bearer <token>` or `?token=<token>`.
 Prefer the header or the browser UI; query tokens appear in history/logs.
+
+Resync sends a fresh subscribe, enumerate, and poll to one base; the web and
+Android kit cards have a **Resync** button. It cannot wake a powered-off or
+unreachable base. On 2026-12-12 the downstairs-office resync returned 200 but
+the base was offline at `192.168.100.10` (ping and UDP both failed), so no
+state update arrived.
 
 Reports are self-contained HTML with an inline SVG (no CDN), measured/target
 lines, on/off bands, summary cards, a newest-first sample table, and a
@@ -355,7 +362,7 @@ cd ~/src/intel_sensor_kit
 .venv/bin/python -m ruff check src tests
 ```
 
-- 341 tests, 75 subtests, 96% coverage at session end.
+- 346 tests, 76 subtests, 96% coverage at session end.
 - Mutation baseline (last full run, before the startup edge-case batch): 4,178
   mutants, 3,315 killed, 837 survived, 4 timeouts, 22 skipped (~79.8%).
 - mutmut configuration is in `setup.cfg`; `requirements.txt` installs mutmut.

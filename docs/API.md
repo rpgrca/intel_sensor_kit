@@ -66,6 +66,7 @@ the internet.
 | GET | `/kits/{name}` | One kit state |
 | POST | `/kits/{name}/on` | Turn on in cool mode |
 | POST | `/kits/{name}/off` | Turn off |
+| POST | `/kits/{name}/resync` | Send subscribe, enumerate, and poll packets |
 | POST | `/kits/{name}/mode` | Set mode/fan/flags/temperature |
 | POST | `/kits/{name}/temperature` | Set target temperature |
 | POST | `/kits/{name}/fan` | Set fan speed |
@@ -197,6 +198,19 @@ The state response and `/kits/{name}/ir` include:
 
 IR changes also publish SSE `update` events, so an open browser page refreshes
 when the IR unit disappears or returns.
+
+## Kit resync
+
+`POST /kits/{name}/resync` sends a fresh subscription, model/firmware
+enumeration, and status poll to one base. The response reports each packet:
+
+```json
+{"ok": true, "subscribe": true, "enumerate": true, "poll": true}
+```
+
+It returns `500` if none of the packets could be sent and `404` for an unknown
+kit. Resync cannot wake a base that is powered off or unreachable; fix the
+network/power first.
 
 ## IR unit setup
 

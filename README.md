@@ -189,6 +189,11 @@ learning mode, the beep test, codec detection, codec/sensor storage, and
 calibration. A long press of the IR unit button factory-resets it; use the
 Setup panel only after re-binding it.
 
+Each card also has a **Resync** button. It sends a fresh subscription,
+model/firmware enumeration, and status poll to that base. Use it after a base
+reconnects or when the displayed state looks stale; it cannot wake a base that
+is powered off or unreachable on the network.
+
 Raw browser URLs can also use a query token:
 
 ```text
@@ -323,6 +328,8 @@ The debug APK is written to `android/app/build/outputs/apk/debug/`.
   Basic auth in an in-app WebView, and download, select, or flash
   `HPA-4911-WEB.bin`. The phone must be on the base AP; the daemon connection
   is not used for these actions.
+- **Resync:** each kit card has a **Resync** button that asks the daemon to send
+  subscribe, enumerate, and poll packets to that base.
 
 Cleartext HTTP is allowed for local daemon access. Do not expose the daemon to
 the internet without HTTPS or a reverse proxy.
