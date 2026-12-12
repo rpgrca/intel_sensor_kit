@@ -51,6 +51,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.intelsensorkit.app.BaseToolsActivity
 import com.intelsensorkit.app.data.AppSettings
 import com.intelsensorkit.app.data.Kit
 import java.util.Locale
@@ -84,6 +85,13 @@ fun AppScreen(viewModel: KitViewModel) {
                     }
                 },
                 actions = {
+                    TextButton(
+                        onClick = {
+                            context.startActivity(
+                                Intent(context, BaseToolsActivity::class.java),
+                            )
+                        },
+                    ) { Text("Base") }
                     TextButton(onClick = viewModel::refresh) { Text("Refresh") }
                     TextButton(
                         onClick = { showSettings = !showSettings },
