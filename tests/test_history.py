@@ -84,7 +84,7 @@ class HistoryStoreTests(unittest.TestCase):
         self.assertFalse(all_rows[0].online)
 
     def test_recent_rejects_non_positive_limit(self) -> None:
-        with self.assertRaises(ValueError):
+        with self.assertRaisesRegex(ValueError, r"^limit must be at least 1$"):
             self.store.recent(limit=0)
 
     def test_recent_default_limit_is_100(self) -> None:
@@ -216,8 +216,87 @@ class HistoryStoreTests(unittest.TestCase):
         self.assertIsNone(key_rows[0].text)
         self.assertEqual(len(self.store.recent_logs(limit=1)), 1)
 
+    def test_add_log_returns_id_and_preserves_none_subcommand(self) -> None:
+        log_id = self.store.add_log(
+            timestamp=3.0,
+            kit="office",
+            source_ip="192.168.1.50",
+            source_mac="aa:bb:cc:dd:ee:ff",
+            command=protocol.CMD_TIME_SYNC,
+            subcommand=None,
+            kind="time_sync",
+            text=None,
+            raw_hex="fb",
+        )
+
+        rows = self.store.recent_logs("office")
+
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0].id, log_id)
+        self.assertIsNone(rows[0].subcommand)
+        self.assertEqual(rows[0].kind, "time_sync")
+
+    def test_recent_logs_default_limit_is_200(self) -> None:
+        for index in range(201):
+            self.store.add_log(
+                timestamp=float(index),
+                kit="office",
+                source_ip="192.168.1.50",
+                source_mac="aa:bb:cc:dd:ee:ff",
+                command=protocol.CMD_DEBUG,
+                subcommand=66,
+                kind="debug",
+                text=f"log {index}",
+                raw_hex="f5",
+            )
+
+        rows = self.store.recent_logs()
+
+        self.assertEqual(len(rows), 200)
+        self.assertEqual(rows[0].text, "log 200")
+        self.assertEqual(rows[-1].text, "log 1")
+
+    def test_recent_logs_filters_by_kit_and_kind(self) -> None:
+        self.store.add_log(
+            timestamp=1.0,
+            kit="office",
+            source_ip="192.168.1.50",
+            source_mac="aa:bb:cc:dd:ee:ff",
+            command=protocol.CMD_DEBUG,
+            subcommand=66,
+            kind="debug",
+            text="office debug",
+            raw_hex="f5",
+        )
+        self.store.add_log(
+            timestamp=2.0,
+            kit="office",
+            source_ip="192.168.1.50",
+            source_mac="aa:bb:cc:dd:ee:ff",
+            command=protocol.CMD_JOIN,
+            subcommand=protocol.JOIN_KEY_REQUEST,
+            kind="key_request",
+            text=None,
+            raw_hex="a1",
+        )
+        self.store.add_log(
+            timestamp=3.0,
+            kit="kitchen",
+            source_ip="192.168.1.51",
+            source_mac="aa:bb:cc:dd:ee:01",
+            command=protocol.CMD_DEBUG,
+            subcommand=66,
+            kind="debug",
+            text="kitchen debug",
+            raw_hex="f5",
+        )
+
+        rows = self.store.recent_logs(kit="office", kind="debug")
+
+        self.assertEqual([row.text for row in rows], ["office debug"])
+
     def test_recent_logs_rejects_non_positive_limit(self) -> None:
-        with self.assertRaises(ValueError):
+        with self.assertRaisesRegex(ValueError, r"^limit must be at least 1$"):
             self.store.recent_logs(limit=0)
 
     def test_logs_persist_to_file(self) -> None:
@@ -244,6 +323,60 @@ class HistoryStoreTests(unittest.TestCase):
                 self.assertEqual(rows[0].text, "BLE NAK [41]")
             finally:
                 second.close()
+
+    def test_record_online_default_and_distinct_timers(self) -> None:
+        self.store.record(
+            "office",
+            protocol.Status(
+                mode=protocol.MODE_COOL,
+                fan=protocol.FAN_LOW,
+                flags=0,
+                measured_temperature=20.0,
+                target_temperature=22.0,
+                timer_on_minutes=15,
+                timer_off_minutes=30,
+            ),
+            timestamp=1.0,
+        )
+
+        row = self.store.recent("office")[0]
+
+        self.assertTrue(row.online)
+        self.assertEqual(row.timer_on_minutes, 15)
+        self.assertEqual(row.timer_off_minutes, 30)
+
+    def test_summary_short_intervals_and_multiple_off_periods(self) -> None:
+        self.store.record(
+            "office",
+            status(protocol.MODE_OFF, 20.0, 22.0),
+            timestamp=0.0,
+        )
+        self.store.record(
+            "office",
+            status(protocol.MODE_COOL, 20.0, 22.0),
+            timestamp=0.5,
+        )
+        self.store.record(
+            "office",
+            status(protocol.MODE_OFF, 20.0, 22.0),
+            timestamp=1.0,
+        )
+        self.store.record(
+            "office",
+            status(protocol.MODE_OFF, 20.0, 22.0),
+            timestamp=1.5,
+        )
+
+        summary = self.store.summary("office", 0.0, 2.0)
+
+        self.assertAlmostEqual(summary.on_seconds, 0.5)
+        self.assertAlmostEqual(summary.off_seconds, 1.0)
+
+    def test_methods_after_close_raise(self) -> None:
+        self.store.close()
+
+        with self.assertRaisesRegex(RuntimeError, r"^history store is closed$"):
+            self.store.recent()
 
     def test_close_is_idempotent(self) -> None:
         self.store.close()

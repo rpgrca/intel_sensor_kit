@@ -593,6 +593,25 @@ class ProtocolEdgeCaseTests(unittest.TestCase):
         self.assertIsNone(protocol.cloud_log_kind(keepalive))
         self.assertIsNone(protocol.cloud_log_kind(b"short"))
 
+        # A truncated join packet must not index past the header.
+        short_join = protocol.build_header(
+            ZERO_MAC,
+            6,
+            protocol.CMD_JOIN,
+            source_mac=SOURCE,
+        )
+        self.assertIsNone(protocol.cloud_log_kind(short_join))
+
+        # Only cmd 161/sub 9 is a key request; another long packet with
+        # payload byte 9 must not be classified as one.
+        other_long = protocol.build_header(
+            ZERO_MAC,
+            7,
+            protocol.CMD_STATUS,
+            source_mac=SOURCE,
+        ) + bytes([protocol.JOIN_KEY_REQUEST])
+        self.assertIsNone(protocol.cloud_log_kind(other_long))
+
 
 if __name__ == "__main__":
     unittest.main()

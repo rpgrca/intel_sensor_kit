@@ -25,7 +25,7 @@ from intel_sensor_kit.daemon import (
 )
 from intel_sensor_kit.history import HistoryRecord, HistoryStore
 from intel_sensor_kit.server import ServerBindError
-from tests.helpers import FakeTransport, debug_packet
+from tests.helpers import FakeTransport, debug_packet, status_packet
 
 CONFIG = {
     "api_token": "secret",
@@ -307,6 +307,74 @@ class DaemonTests(unittest.TestCase):
         self.assertEqual(row.text, "BLE NAK [41]")
         self.assertEqual(row.raw_hex, packet.hex())
         self.assertEqual(row.timestamp, 123.0)
+
+    def test_cloud_logs_cover_key_time_and_unknown_sender(self) -> None:
+        host = "192.168.1.50"
+        mac = bytes.fromhex("aabbccddeeff")
+        unknown = bytes.fromhex("aabbccddee99")
+        agent = Agent(
+            [KitConfig(name="office", host=host, mac=mac)],
+            transport=FakeTransport(),
+            clock=lambda: 10.0,
+            wall_clock=lambda: 123.0,
+        )
+        history = HistoryStore(":memory:")
+        try:
+            Daemon(
+                agent,
+                history,
+                clock=lambda: 10.0,
+                wall_clock=lambda: 123.0,
+            )
+            key = protocol.build_header(
+                protocol.MAC_NONE,
+                1,
+                protocol.CMD_JOIN,
+                source_mac=mac,
+            ) + bytes([protocol.JOIN_KEY_REQUEST])
+            time_sync = protocol.build_header(
+                protocol.MAC_NONE,
+                2,
+                protocol.CMD_TIME_SYNC,
+                source_mac=mac,
+            ) + b"\x01\x00\x00\x00\x00"
+            unknown_packet = debug_packet(
+                "unknown sender",
+                source_mac=unknown,
+            )
+            status = status_packet(source_mac=mac)
+
+            agent.handle_packet(key, (host, 20911))
+            agent.handle_packet(time_sync, (host, 20911))
+            agent.handle_packet(unknown_packet, ("10.0.0.9", 20911))
+            agent.handle_packet(status, (host, 20911))
+            rows = history.recent_logs()
+        finally:
+            history.close()
+
+        self.assertEqual(len(rows), 3)
+        by_kind = {row.kind: row for row in rows}
+        self.assertEqual(
+            by_kind["key_request"].command,
+            protocol.CMD_JOIN,
+        )
+        self.assertEqual(
+            by_kind["key_request"].subcommand,
+            protocol.JOIN_KEY_REQUEST,
+        )
+        self.assertIsNone(by_kind["key_request"].text)
+        self.assertEqual(
+            by_kind["time_sync"].command,
+            protocol.CMD_TIME_SYNC,
+        )
+        self.assertEqual(by_kind["time_sync"].subcommand, 1)
+        self.assertIsNone(by_kind["time_sync"].text)
+        self.assertIsNone(by_kind["debug"].kit)
+        self.assertEqual(by_kind["debug"].source_ip, "10.0.0.9")
+        self.assertEqual(
+            by_kind["debug"].source_mac,
+            protocol.format_mac(unknown),
+        )
 
     def test_tick_records_first_status(self) -> None:
         agent = StubAgent()

@@ -497,6 +497,32 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(len(data["logs"]), 1)
         self.assertEqual(history.log_calls, [("office", 200, None)])
 
+    def test_logs_limit_is_bounded(self) -> None:
+        history = StubHistory()
+        history.log_rows = [CLOUD_LOG]
+        api, _, _ = self.make_api(history=history)
+
+        response, _data = self.call(api, "GET", "/kits/office/logs?limit=1")
+        self.assertEqual(response.status, 200)
+        self.assertEqual(history.log_calls, [("office", 1, None)])
+
+        history.log_calls.clear()
+        response, _data = self.call(api, "GET", "/kits/office/logs?limit=5000")
+        self.assertEqual(response.status, 200)
+        self.assertEqual(history.log_calls, [("office", 1000, None)])
+
+    def test_logs_invalid_limit(self) -> None:
+        api, _, _ = self.make_api()
+        for path in (
+            "/kits/office/logs?limit=0",
+            "/kits/office/logs?limit=bad",
+            "/logs?limit=0",
+        ):
+            with self.subTest(path=path):
+                response, data = self.call(api, "GET", path)
+                self.assertEqual(response.status, 400)
+                self.assertEqual(data["error"], "invalid limit")
+
     def test_logs_reject_invalid_kind(self) -> None:
         api, _, _ = self.make_api()
 
