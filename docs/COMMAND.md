@@ -229,3 +229,11 @@ Run the client against the base:
 The fixture replaces dynamic/sensitive values with `<IP>`, `<MAC>`, `<BSSID>`,
 `<SSID>`, `<KEY>`, `<USER>`, and `<PASSWORD>`. The golden test fails if a real
 MAC, Wi-Fi key, or web login slips into the fixture.
+
+## 9. Related
+
+- [CLOUD_LOGS.md](CLOUD_LOGS.md) — plaintext cloud telemetry, sender MAC
+  attribution, daemon persistence, API, and web Logs panel.
+- [FIRMWARE_ANALYSIS.md](FIRMWARE_ANALYSIS.md) — source language, framework,
+  and image layout.
+- [PROTOCOL.md](PROTOCOL.md) — packet formats and command IDs.

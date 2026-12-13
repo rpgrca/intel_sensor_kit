@@ -194,6 +194,10 @@ model/firmware enumeration, and status poll to that base. Use it after a base
 reconnects or when the displayed state looks stale; it cannot wake a base that
 is powered off or unreachable on the network.
 
+Each card also has a **Logs** button. It shows the base's persisted
+cloud/telemetry debug logs (plaintext UDP 20911), with the sender IP/MAC and
+the decoded text. See [docs/CLOUD_LOGS.md](docs/CLOUD_LOGS.md).
+
 Raw browser URLs can also use a query token:
 
 ```text
@@ -259,6 +263,32 @@ form submits absolute epoch timestamps so the filter matches the browser even
 when the server runs in a different timezone. Drag across the chart to zoom the
 time range, use the **1 h / 6 h / 24 h / All** buttons for quick ranges, and
 **Zoom out** to restore the previous range.
+
+## Cloud telemetry logs
+
+The base sends plaintext UDP telemetry to its persisted cloud IP on port 20911.
+The daemon listens on 20911 and persists the useful packets:
+
+- `cmd=245` — ASCII debug text (AC mode/fan, BLE, IR retry)
+- `cmd=161/sub=9` — key request
+- `cmd=251` — time sync
+
+Status reports remain in the status history; keep-alives (`cmd=255`) are not
+stored. The sender is identified by the packet header **source MAC** (bytes
+1-6); the source IP is only a fallback. Every row stores both, so logs remain
+attributable when DHCP changes the address.
+
+The web UI has a **Logs** panel on each kit card. The API exposes:
+
+```text
+GET /kits/{name}/logs?limit=200&kind=debug
+GET /logs?limit=200&kind=debug&kit=<name>
+```
+
+See [docs/CLOUD_LOGS.md](docs/CLOUD_LOGS.md) for the capture, payload examples,
+and the local-cloud notes, and
+[docs/FIRMWARE_ANALYSIS.md](docs/FIRMWARE_ANALYSIS.md) for the firmware
+source-language/framework analysis.
 
 ## Firmware and recovery
 

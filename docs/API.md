@@ -72,6 +72,8 @@ the internet.
 | POST | `/kits/{name}/temperature` | Set target temperature |
 | POST | `/kits/{name}/fan` | Set fan speed |
 | GET | `/kits/{name}/history?limit=100` | Recent status snapshots |
+| GET | `/kits/{name}/logs?limit=200&kind=debug` | Recent cloud/telemetry logs |
+| GET | `/logs?limit=200&kind=debug&kit=` | Cloud logs across kits |
 | GET | `/kits/{name}/report?from=&to=` | Self-contained HTML history report |
 | GET | `/kits/{name}/ir` | Last IR unit status |
 | POST | `/kits/{name}/ir/query` | Force an IR status query |
@@ -287,6 +289,60 @@ the command line:
 
 Golden command/reply fixtures live in `tests/golden/hf_lpb100_at.json` and are
 replayed by `tests/test_at_golden.py`.
+
+## Cloud logs
+
+The daemon listens on UDP 20911 and persists the useful cloud/telemetry
+packets:
+
+- `cmd=245` ASCII debug text -> `kind=debug`
+- `cmd=161/sub=9` key request -> `kind=key_request`
+- `cmd=251` time sync -> `kind=time_sync`
+
+Status reports (`cmd=253`) remain in the status history; keep-alives
+(`cmd=255`) are not stored.
+
+The sender is identified by the 17-byte header **source MAC** (bytes 1-6), not
+just the source IP. The daemon resolves the kit by MAC first and falls back to
+the configured IP; each row stores both `source_mac` and `source_ip`, and
+`kit` is `null` for an unknown sender. This is why logs can be discriminated
+by sender even when DHCP changes the IP.
+
+```bash
+# One kit
+curl -s -H "Authorization: Bearer $TOKEN" \
+  'http://127.0.0.1:8787/kits/downstairs-office/logs?limit=5'
+
+# All kits, debug only
+curl -s -H "Authorization: Bearer $TOKEN" \
+  'http://127.0.0.1:8787/logs?kind=debug&limit=200'
+```
+
+```json
+{
+  "logs": [
+    {
+      "id": 1,
+      "timestamp": 1797119558.4,
+      "kit": "downstairs-office",
+      "source_ip": "192.168.100.10",
+      "source_mac": "aa:bb:cc:dd:ee:ff",
+      "command": 245,
+      "subcommand": 66,
+      "kind": "debug",
+      "text": "BLE NAK [41]",
+      "hex": "f5..."
+    }
+  ]
+}
+```
+
+Query parameters: `limit` (1-1000, default 200), `kind` (`debug`,
+`key_request`, `time_sync`), and `kit` for `/logs`.
+
+The base sends each notification 2-3 times; the current table stores each copy.
+See [CLOUD_LOGS.md](CLOUD_LOGS.md) for the capture, payload examples, local
+subscription notes, and security caveats.
 
 ## IR unit setup
 

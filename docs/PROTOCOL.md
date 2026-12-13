@@ -267,16 +267,29 @@ the 86-byte join request (SSID 33 bytes, security, encryption, password 33
 bytes) and the default setup IP `10.10.100.254`. This project may implement it
 later; it is not required for day-to-day control.
 
-## Unknown or partially understood packets
+## Cloud telemetry and logs
 
-The following were observed but are not needed for basic control:
+The base also sends plaintext UDP telemetry to its persisted cloud IP on port
+20911. The daemon listens on 20911 and persists the useful packets.
+
+| Command | Sub | Meaning | Stored as |
+|---|---|---|---|
+| 245 | first payload byte (62/66/82) | ASCII debug log (`MODE_*`, BLE, IR retry) | `debug` |
+| 253 | 6 | HVAC status | existing status history |
+| 255 | - | Keep-alive, no payload | not stored |
+| 161 | 9 | Key request; likely expects 161/10 | `key_request` |
+| 251 | 1 | Time sync: type byte + 32-bit uptime | `time_sync` |
+
+The 17-byte header source MAC (bytes 1-6) identifies the sender; the source IP
+is only a fallback. See `docs/CLOUD_LOGS.md` for the capture, payload examples,
+API, and web UI.
+
+## Unknown or partially understood packets
 
 | Command | Observation |
 |---|---|
 | 242 | 46-byte capability/list response |
 | 244 | Poll acknowledgement with endpoint byte |
-| 251 | 22-byte status-like frame |
-| 245 | Debug text (`MODE_*`, `BLE ...`, `IR-CMD`, `IRCodec_*`, errors) |
 
 Log them while reverse-engineering, but do not depend on them for control.
 

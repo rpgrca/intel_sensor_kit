@@ -8,6 +8,13 @@ module configuration are risky, so every mutating command is a dry run unless
 Use it only on hardware you own. Keep the base powered from a stable source
 during an upload and do not interrupt it.
 
+Related analysis:
+
+- [FIRMWARE_ANALYSIS.md](FIRMWARE_ANALYSIS.md) — image layout, C/ARMv7-M
+  source language, High-Flying HSF V1.50, lwIP, and app modules.
+- [CLOUD_LOGS.md](CLOUD_LOGS.md) — plaintext cloud telemetry on UDP 20911,
+  sender MAC attribution, daemon persistence, API, and web Logs panel.
+
 ```bash
 cd ~/src/intel_sensor_kit
 .venv/bin/python -m intel_sensor_kit.firmware --help

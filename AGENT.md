@@ -12,16 +12,22 @@ documentation.
 BGH/Solidmation Smart Control Kit (HPA-4911) ecosystem:
 
 - Python protocol library, CLI, and always-on daemon.
-- Token-protected REST API, SSE live events, SQLite history, HTML/SVG reports
+- Token-protected REST API, SSE live events, SQLite history/cloud logs,
+  HTML/SVG reports
   with browser-local times, drag-to-zoom, and quick time ranges.
 - Firmware/recovery toolkit for the base: `iweb.html`, HF-LPB100 web login,
   official image download/flash, cloud-IP redirection, capture, analyse.
+- Firmware analysis notes (C, ARMv7-M/Thumb-2, High-Flying HSF V1.50, lwIP,
+  app modules): `docs/FIRMWARE_ANALYSIS.md`.
 - Python/daemon AT client (`intel_sensor_kit.at`): discovery -> `+ok` ->
   command, handshake-reply discard, source filtering, multi-datagram
   collection, and redaction; exposed as `POST /kits/{name}/at` and
   `firmware at`.
 - Golden AT command/reply fixtures and replay tests in `tests/golden/` and
   `tests/test_at_golden.py`.
+- Cloud telemetry log ingestion: UDP 20911 debug/key/time packets, attribution
+  by header source MAC, SQLite `cloud_logs`, `GET /kits/{name}/logs` and
+  `GET /logs`, and a web **Logs** panel.
 - Kotlin + Jetpack Compose Android app that controls kits and opens reports.
 - Android **Base tools** screen with two tabs. **Wi-Fi setup** discovers the
   base MAC, scans networks (join subcommand 5), and sends join subcommand 3
@@ -35,12 +41,12 @@ BGH/Solidmation Smart Control Kit (HPA-4911) ecosystem:
 
 At the end of this session:
 
-- Python test suite: **367 passed, 97 subtests**, `ruff` clean. Coverage is
+- Python test suite: **377 passed, 101 subtests**, `ruff` clean. Coverage is
   high in the core daemon modules; the large `firmware.py` CLI is the main
   uncovered surface.
 - Android JVM tests: **41 passed**; debug APK built and installed on the phone.
 - Daemon runs as a systemd user service with lingering enabled.
-- SQLite history lives outside the repository.
+- SQLite history and cloud logs live outside the repository.
 - Android app is live over the home LAN and the report page works on the phone.
 
 ## Repository and references
@@ -244,6 +250,7 @@ With the daemon running:
 - Report: `GET /kits/{name}/report?from=&to=`
 - Resync: `POST /kits/{name}/resync` (subscribe + enumerate + poll)
 - AT: `POST /kits/{name}/at` (advanced HF-LPB100 command, Swagger examples)
+- Logs: `GET /kits/{name}/logs?limit=200&kind=debug`; `GET /logs?kit=&kind=`
 - SSE: `GET /events`
 - OpenAPI: `GET /openapi.json`; Swagger UI: `GET /docs`
 
@@ -311,6 +318,16 @@ Observed on the local units:
   collected 61 replies, and `AT+WSKEY` was redacted. The verified command list
   and sanitized replies are in `docs/COMMAND.md` section 8 and
   `tests/golden/hf_lpb100_at.json`; `tests/test_at_golden.py` replays them.
+- 2026-12-12 (cloud capture): redirected the downstairs base's persisted cloud
+  IP to the PC with join subcommands 8/7, unsubscribed all bases from the
+  daemon host's `:20911` to isolate cloud traffic, and captured plaintext UDP
+  20911 telemetry. The base sends `cmd=245` ASCII debug logs, `cmd=253/6`
+  status, `cmd=255` keep-alive, `cmd=161/9` key request, and `cmd=251/1` time
+  sync. The sender is the header source MAC (bytes 1-6); the source IP is a
+  fallback. The daemon now stores debug/key/time packets in `cloud_logs`,
+  exposes `GET /kits/{name}/logs` and `GET /logs`, and the web UI has a
+  **Logs** panel. Raw captures are in `/tmp/opencode/hpa4911-fw` and must stay
+  out of git; the sanitized notes are in `docs/CLOUD_LOGS.md`.
 
 ### AT command reference
 
@@ -415,7 +432,7 @@ cd ~/src/intel_sensor_kit
 .venv/bin/python -m ruff check src tests
 ```
 
-- 367 tests, 97 subtests at session end.
+- 377 tests, 101 subtests at session end.
 - Mutation baseline (last full run, before the startup edge-case batch): 4,178
   mutants, 3,315 killed, 837 survived, 4 timeouts, 22 skipped (~79.8%).
 - mutmut configuration is in `setup.cfg`; `requirements.txt` installs mutmut.
