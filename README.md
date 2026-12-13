@@ -1,6 +1,7 @@
 # intel_sensor_kit
 
-[![Python package](https://github.com/rpgrca/intel_sensor_kit/actions/workflows/python.yml/badge.svg)](https://github.com/rpgrca/intel_sensor_kit/actions/workflows/python.yml)
+[![Python package][package-img]][package-url]
+[![codecov][codecov-img]][codecov-url]
 
 Local-first control for **BGH Smart Control Kit (HPA-4911)** air conditioners.
 
@@ -482,3 +483,11 @@ See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for details.
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+[package-img]: https://github.com/rpgrca/intel_sensor_kit/actions/workflows/python.yml/badge.svg
+[package-url]: https://github.com/rpgrca/intel_sensor_kit/actions/workflows/python.yml
+
+[codecov-img]: https://codecov.io/gh/rpgrca/intel_sensor_kit/branch/main/graph/badge.svg?token=VvBWGVAXZN
+[codecov-url]: https://codecov.io/gh/rpgrca/intel_sensor_kit
+
+
