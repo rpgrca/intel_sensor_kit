@@ -129,6 +129,33 @@ SCHEMAS: dict[str, Any] = {
             "redacted": {"type": "boolean"},
         },
     },
+    "CloudLog": {
+        "type": "object",
+        "properties": {
+            "id": {"type": "integer"},
+            "timestamp": {"type": "number"},
+            "kit": {"type": "string", "nullable": True},
+            "source_ip": {"type": "string"},
+            "source_mac": {"type": "string"},
+            "command": {"type": "integer"},
+            "subcommand": {"type": "integer", "nullable": True},
+            "kind": {
+                "type": "string",
+                "enum": ["debug", "key_request", "time_sync"],
+            },
+            "text": {"type": "string", "nullable": True},
+            "hex": {"type": "string"},
+        },
+    },
+    "LogsResponse": {
+        "type": "object",
+        "properties": {
+            "logs": {
+                "type": "array",
+                "items": {"$ref": "#/components/schemas/CloudLog"},
+            }
+        },
+    },
     "Status": {
         "type": "object",
         "properties": {
@@ -564,6 +591,115 @@ PATHS: dict[str, Any] = {
                 "200": json_response(
                     {"$ref": "#/components/schemas/HistoryResponse"}
                 ),
+                "400": ERROR_RESPONSE,
+            },
+        }
+    },
+    "/kits/{name}/logs": {
+        "get": {
+            "summary": "Recent cloud/telemetry logs for one kit",
+            "description": (
+                "Plaintext UDP 20911 debug/key/time logs. The sender is the "
+                "packet header source MAC; the source IP is only a fallback. "
+                "Status reports stay in /history; keep-alives are not stored."
+            ),
+            "parameters": [
+                NAME_PARAMETER,
+                {
+                    "name": "limit",
+                    "in": "query",
+                    "required": False,
+                    "schema": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 1000,
+                        "default": 200,
+                    },
+                },
+                {
+                    "name": "kind",
+                    "in": "query",
+                    "required": False,
+                    "schema": {
+                        "type": "string",
+                        "enum": ["debug", "key_request", "time_sync"],
+                    },
+                },
+            ],
+            "responses": {
+                "200": {
+                    "description": "Cloud logs",
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/LogsResponse"
+                            },
+                            "example": {
+                                "logs": [
+                                    {
+                                        "id": 1,
+                                        "timestamp": 1797119558.4,
+                                        "kit": "downstairs-office",
+                                        "source_ip": "192.168.100.10",
+                                        "source_mac": "ac:cf:23:00:00:01",
+                                        "command": 245,
+                                        "subcommand": 66,
+                                        "kind": "debug",
+                                        "text": "BLE NAK [41]",
+                                        "hex": "f50011...",
+                                    }
+                                ]
+                            },
+                        }
+                    },
+                },
+                "400": ERROR_RESPONSE,
+                "404": ERROR_RESPONSE,
+            },
+        }
+    },
+    "/logs": {
+        "get": {
+            "summary": "Recent cloud/telemetry logs across kits",
+            "parameters": [
+                {
+                    "name": "kit",
+                    "in": "query",
+                    "required": False,
+                    "schema": {"type": "string"},
+                },
+                {
+                    "name": "limit",
+                    "in": "query",
+                    "required": False,
+                    "schema": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 1000,
+                        "default": 200,
+                    },
+                },
+                {
+                    "name": "kind",
+                    "in": "query",
+                    "required": False,
+                    "schema": {
+                        "type": "string",
+                        "enum": ["debug", "key_request", "time_sync"],
+                    },
+                },
+            ],
+            "responses": {
+                "200": {
+                    "description": "Cloud logs",
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/LogsResponse"
+                            }
+                        }
+                    },
+                },
                 "400": ERROR_RESPONSE,
             },
         }

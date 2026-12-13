@@ -347,6 +347,57 @@ class AgentEnumerationTests(unittest.TestCase):
         self.assertEqual(agent.states["office"].failures, 3)
         self.assertIn("send failed", agent.states["office"].last_error or "")
 
+    def test_log_sink_receives_debug_and_resolves_sender(self) -> None:
+        transport = FakeTransport()
+        agent = Agent(
+            [config()],
+            transport=transport,
+            clock=Clock(2.0),
+            wall_clock=Clock(123.0),
+        )
+        calls: list[tuple[object, ...]] = []
+        agent.set_log_sink(
+            lambda state, header, data, address, timestamp: calls.append(
+                (state, header, data, address, timestamp)
+            )
+        )
+
+        agent.handle_packet(
+            debug_packet("BLE NAK [41]", source_mac=MAC),
+            (HOST, 20911),
+            now=2.0,
+        )
+
+        self.assertEqual(len(calls), 1)
+        state, header, data, address, timestamp = calls[0]
+        assert state is not None
+        self.assertEqual(state.config.name, "office")
+        self.assertEqual(header.source_mac, MAC)
+        self.assertEqual(data[16], protocol.CMD_DEBUG)
+        self.assertEqual(address, (HOST, 20911))
+        self.assertEqual(timestamp, 123.0)
+
+        calls.clear()
+        agent.handle_packet(status_packet(), (HOST, 20911), now=2.0)
+        self.assertEqual(calls, [])
+
+        calls.clear()
+        unknown = bytes.fromhex("aabbccddee99")
+        agent.handle_packet(
+            debug_packet("unknown mac", source_mac=unknown),
+            (HOST, 20911),
+            now=2.0,
+        )
+        self.assertEqual(calls[0][0].config.name, "office")
+
+        calls.clear()
+        agent.handle_packet(
+            debug_packet("unknown sender", source_mac=unknown),
+            ("10.0.0.9", 20911),
+            now=2.0,
+        )
+        self.assertIsNone(calls[0][0])
+
     def test_enumerate_all_targets_every_kit(self) -> None:
         transport = FakeTransport()
         agent = Agent(

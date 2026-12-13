@@ -13,7 +13,7 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 from intel_sensor_kit import protocol
-from intel_sensor_kit.agent import KitConfig, KitState
+from intel_sensor_kit.agent import Agent, KitConfig, KitState
 from intel_sensor_kit.daemon import (
     EXIT_BIND_FAILED,
     EXIT_CONFIG_FAILED,
@@ -23,8 +23,9 @@ from intel_sensor_kit.daemon import (
     load_config,
     main,
 )
-from intel_sensor_kit.history import HistoryRecord
+from intel_sensor_kit.history import HistoryRecord, HistoryStore
 from intel_sensor_kit.server import ServerBindError
+from tests.helpers import FakeTransport, debug_packet
 
 CONFIG = {
     "api_token": "secret",
@@ -272,6 +273,41 @@ def state(
 
 
 class DaemonTests(unittest.TestCase):
+    def test_cloud_logs_are_persisted(self) -> None:
+        host = "192.168.1.50"
+        mac = bytes.fromhex("aabbccddeeff")
+        agent = Agent(
+            [KitConfig(name="office", host=host, mac=mac)],
+            transport=FakeTransport(),
+            clock=lambda: 10.0,
+            wall_clock=lambda: 123.0,
+        )
+        history = HistoryStore(":memory:")
+        try:
+            Daemon(
+                agent,
+                history,
+                clock=lambda: 10.0,
+                wall_clock=lambda: 123.0,
+            )
+            packet = debug_packet("BLE NAK [41]", source_mac=mac)
+            agent.handle_packet(packet, (host, 20911))
+            rows = history.recent_logs("office")
+        finally:
+            history.close()
+
+        self.assertEqual(len(rows), 1)
+        row = rows[0]
+        self.assertEqual(row.kit, "office")
+        self.assertEqual(row.source_ip, host)
+        self.assertEqual(row.source_mac, protocol.format_mac(mac))
+        self.assertEqual(row.command, protocol.CMD_DEBUG)
+        self.assertEqual(row.subcommand, ord("B"))
+        self.assertEqual(row.kind, "debug")
+        self.assertEqual(row.text, "BLE NAK [41]")
+        self.assertEqual(row.raw_hex, packet.hex())
+        self.assertEqual(row.timestamp, 123.0)
+
     def test_tick_records_first_status(self) -> None:
         agent = StubAgent()
         agent.states["office"] = state("office")

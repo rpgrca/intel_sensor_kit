@@ -29,6 +29,8 @@ CMD_HVAC_COMMAND = 98
 CMD_CUSTOM = 162
 CMD_LEAVE = 175
 CMD_REBOOT = 164
+CMD_TIME_SYNC = 251
+CMD_CLOUD_KEEPALIVE = 255
 
 # Join subcommands
 JOIN_ENUMERATE = 1
@@ -37,6 +39,8 @@ JOIN_WIFI = 3
 JOIN_ENUMERATE_ALL = 4
 JOIN_SCAN = 5
 JOIN_SCAN_RESPONSE = 6
+JOIN_KEY_REQUEST = 9
+JOIN_SET_KEY = 10
 JOIN_SUBSCRIBE = 12
 JOIN_UNSUBSCRIBE = 13
 
@@ -191,6 +195,33 @@ def parse_header(data: bytes) -> Header:
         destination_endpoint=data[15],
         command=data[16],
     )
+
+
+def cloud_log_kind(data: bytes, header: Header | None = None) -> str | None:
+    """Classify a cloud/telemetry packet worth persisting.
+
+    The sender is the header's ``source_mac`` (bytes 1-6); the source IP is
+    only a fallback. Returns ``"debug"``, ``"key_request"``, or
+    ``"time_sync"``, or ``None`` for ordinary status/IR/keep-alive packets.
+    """
+    if header is None:
+        if len(data) < HEADER_SIZE:
+            return None
+        try:
+            header = parse_header(data)
+        except ValueError:
+            return None
+    if header.command == CMD_DEBUG:
+        return "debug"
+    if (
+        header.command == CMD_JOIN
+        and len(data) > HEADER_SIZE
+        and data[17] == JOIN_KEY_REQUEST
+    ):
+        return "key_request"
+    if header.command == CMD_TIME_SYNC:
+        return "time_sync"
+    return None
 
 
 def build_join(

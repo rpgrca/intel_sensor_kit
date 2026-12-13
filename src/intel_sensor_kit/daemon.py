@@ -15,7 +15,8 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 from typing import Protocol
 
-from .agent import Agent, KitConfig
+from . import protocol
+from .agent import Agent, KitConfig, KitState
 from .api import Api
 from .events import EventBus
 from .history import HistoryStore
@@ -129,6 +130,39 @@ class Daemon:
         self._last_ir_signature: dict[str, tuple[object, ...]] = {}
         self._last_setup_signature: dict[str, tuple[object, ...]] = {}
         self._enumerated = False
+        setter = getattr(self.agent, "set_log_sink", None)
+        if setter is not None:
+            setter(self._record_cloud_log)
+
+    def _record_cloud_log(
+        self,
+        state: KitState | None,
+        header: protocol.Header,
+        data: bytes,
+        address: tuple[str, int],
+        timestamp: float,
+    ) -> None:
+        """Persist one cloud/telemetry packet for the log API/UI."""
+        kind = protocol.cloud_log_kind(data, header)
+        if kind is None:
+            return
+        self.history.add_log(
+            timestamp=timestamp,
+            kit=state.config.name if state is not None else None,
+            source_ip=address[0],
+            source_mac=protocol.format_mac(header.source_mac),
+            command=header.command,
+            subcommand=(
+                data[17] if len(data) > protocol.HEADER_SIZE else None
+            ),
+            kind=kind,
+            text=(
+                protocol.parse_debug(data)
+                if header.command == protocol.CMD_DEBUG
+                else None
+            ),
+            raw_hex=data.hex(),
+        )
 
     def tick_once(self, now: float | None = None) -> None:
         """Run one agent tick and persist changed statuses."""

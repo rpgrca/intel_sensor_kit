@@ -30,7 +30,7 @@ from .at import (
     redact_at_text,
 )
 from .events import EventBus
-from .history import HistoryRecord, HistoryStore
+from .history import CloudLogRecord, HistoryRecord, HistoryStore
 from .report import render_report
 
 MODE_NAMES: dict[str, int] = {
@@ -49,6 +49,7 @@ FAN_NAMES: dict[str, int] = {
 }
 MODE_LABELS = {value: name for name, value in MODE_NAMES.items()}
 FAN_LABELS = {value: name for name, value in FAN_NAMES.items()}
+LOG_KINDS = {"debug", "key_request", "time_sync"}
 
 
 @dataclass(frozen=True)
@@ -115,6 +116,10 @@ class Api:
         if method == "GET" and segments == ["kits"]:
             return _json(200, self.snapshot())
 
+        if method == "GET" and segments == ["logs"]:
+            raw_kit = query.get("kit", [None])[0]
+            return self._logs(raw_kit, query)
+
         if len(segments) >= 2 and segments[0] == "kits":
             name = segments[1]
             try:
@@ -137,6 +142,9 @@ class Api:
                 limit = min(limit, 1000)
                 rows = self.history.recent(name, limit=limit)
                 return _json(200, {"history": [_history_dict(row) for row in rows]})
+
+            if method == "GET" and len(segments) == 3 and segments[2] == "logs":
+                return self._logs(name, query)
 
             if method == "GET" and len(segments) == 3 and segments[2] == "ir":
                 return _json(
@@ -360,6 +368,27 @@ class Api:
             },
         )
 
+    def _logs(
+        self,
+        name: str | None,
+        query: Mapping[str, list[str]],
+    ) -> ApiResponse:
+        raw_limit = query.get("limit", ["200"])[0]
+        try:
+            limit = int(raw_limit)
+        except ValueError:
+            return _error(400, "invalid limit")
+        if limit < 1:
+            return _error(400, "invalid limit")
+        limit = min(limit, 1000)
+
+        kind = query.get("kind", [None])[0]
+        if kind is not None and kind not in LOG_KINDS:
+            return _error(400, "invalid kind")
+
+        rows = self.history.recent_logs(name, limit=limit, kind=kind)
+        return _json(200, {"logs": [_log_dict(row) for row in rows]})
+
     def snapshot(self) -> dict[str, Any]:
         """Return all kit states."""
         now = self._clock()
@@ -486,6 +515,21 @@ def _history_dict(row: HistoryRecord) -> dict[str, Any]:
         "target_temperature": row.target_temperature,
         "timer_on_minutes": row.timer_on_minutes,
         "timer_off_minutes": row.timer_off_minutes,
+    }
+
+
+def _log_dict(row: CloudLogRecord) -> dict[str, Any]:
+    return {
+        "id": row.id,
+        "timestamp": row.timestamp,
+        "kit": row.kit,
+        "source_ip": row.source_ip,
+        "source_mac": row.source_mac,
+        "command": row.command,
+        "subcommand": row.subcommand,
+        "kind": row.kind,
+        "text": row.text,
+        "hex": row.raw_hex,
     }
 
 

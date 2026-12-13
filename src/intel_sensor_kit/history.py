@@ -1,4 +1,4 @@
-"""SQLite-backed status history."""
+"""SQLite-backed status history and cloud telemetry logs."""
 
 from __future__ import annotations
 
@@ -44,6 +44,22 @@ class HistorySummary:
     mode_counts: dict[int, int]
 
 
+@dataclass(frozen=True)
+class CloudLogRecord:
+    """One persisted cloud/telemetry packet."""
+
+    id: int
+    timestamp: float
+    kit: str | None
+    source_ip: str
+    source_mac: str
+    command: int
+    subcommand: int | None
+    kind: str
+    text: str | None
+    raw_hex: str
+
+
 class HistoryStore:
     """Thread-safe SQLite history store."""
 
@@ -71,6 +87,26 @@ class HistoryStore:
         self._conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_history_kit_ts "
             "ON history(kit, timestamp)"
+        )
+        self._conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS cloud_logs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                timestamp REAL NOT NULL,
+                kit TEXT,
+                source_ip TEXT NOT NULL,
+                source_mac TEXT NOT NULL,
+                command INTEGER NOT NULL,
+                subcommand INTEGER,
+                kind TEXT NOT NULL,
+                text TEXT,
+                raw_hex TEXT NOT NULL
+            )
+            """
+        )
+        self._conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_cloud_logs_kit_ts "
+            "ON cloud_logs(kit, timestamp)"
         )
         self._conn.commit()
 
@@ -206,6 +242,92 @@ class HistoryStore:
             on_seconds=on_seconds,
             off_seconds=off_seconds,
             mode_counts=mode_counts,
+        )
+
+    def add_log(
+        self,
+        *,
+        timestamp: float,
+        kit: str | None,
+        source_ip: str,
+        source_mac: str,
+        command: int,
+        subcommand: int | None,
+        kind: str,
+        text: str | None,
+        raw_hex: str,
+    ) -> int:
+        """Persist one cloud/telemetry packet."""
+        with self._lock:
+            self._ensure_open()
+            cursor = self._conn.execute(
+                """
+                INSERT INTO cloud_logs (
+                    timestamp, kit, source_ip, source_mac, command,
+                    subcommand, kind, text, raw_hex
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    timestamp,
+                    kit,
+                    source_ip,
+                    source_mac,
+                    command,
+                    subcommand,
+                    kind,
+                    text,
+                    raw_hex,
+                ),
+            )
+            self._conn.commit()
+            return int(cursor.lastrowid or 0)
+
+    def recent_logs(
+        self,
+        kit: str | None = None,
+        limit: int = 200,
+        kind: str | None = None,
+    ) -> list[CloudLogRecord]:
+        """Return newest cloud logs, optionally filtered by kit/kind."""
+        if limit < 1:
+            raise ValueError("limit must be at least 1")
+
+        query = (
+            "SELECT id, timestamp, kit, source_ip, source_mac, command, "
+            "subcommand, kind, text, raw_hex FROM cloud_logs"
+        )
+        clauses: list[str] = []
+        params: list[object] = []
+        if kit is not None:
+            clauses.append("kit = ?")
+            params.append(kit)
+        if kind is not None:
+            clauses.append("kind = ?")
+            params.append(kind)
+        if clauses:
+            query += " WHERE " + " AND ".join(clauses)
+        query += " ORDER BY timestamp DESC, id DESC LIMIT ?"
+        params.append(limit)
+
+        with self._lock:
+            self._ensure_open()
+            rows = self._conn.execute(query, params).fetchall()
+
+        return [self._row_to_log(row) for row in rows]
+
+    @staticmethod
+    def _row_to_log(row: tuple[object, ...]) -> CloudLogRecord:
+        return CloudLogRecord(
+            id=int(row[0]),  # type: ignore[arg-type]
+            timestamp=float(row[1]),  # type: ignore[arg-type]
+            kit=str(row[2]) if row[2] is not None else None,
+            source_ip=str(row[3]),
+            source_mac=str(row[4]),
+            command=int(row[5]),  # type: ignore[arg-type]
+            subcommand=int(row[6]) if row[6] is not None else None,
+            kind=str(row[7]),
+            text=str(row[8]) if row[8] is not None else None,
+            raw_hex=str(row[9]),
         )
 
     def close(self) -> None:

@@ -170,6 +170,81 @@ class HistoryStoreTests(unittest.TestCase):
             finally:
                 second.close()
 
+    def test_add_and_recent_logs(self) -> None:
+        log_id = self.store.add_log(
+            timestamp=2.0,
+            kit="office",
+            source_ip="192.168.1.50",
+            source_mac="aa:bb:cc:dd:ee:ff",
+            command=protocol.CMD_DEBUG,
+            subcommand=66,
+            kind="debug",
+            text="BLE NAK [41]",
+            raw_hex="f5",
+        )
+        self.assertGreater(log_id, 0)
+        self.store.add_log(
+            timestamp=1.0,
+            kit=None,
+            source_ip="192.168.1.51",
+            source_mac="aa:bb:cc:dd:ee:01",
+            command=protocol.CMD_JOIN,
+            subcommand=protocol.JOIN_KEY_REQUEST,
+            kind="key_request",
+            text=None,
+            raw_hex="a1",
+        )
+
+        office = self.store.recent_logs("office")
+
+        self.assertEqual(len(office), 1)
+        row = office[0]
+        self.assertEqual(row.kit, "office")
+        self.assertEqual(row.source_ip, "192.168.1.50")
+        self.assertEqual(row.source_mac, "aa:bb:cc:dd:ee:ff")
+        self.assertEqual(row.command, protocol.CMD_DEBUG)
+        self.assertEqual(row.subcommand, 66)
+        self.assertEqual(row.kind, "debug")
+        self.assertEqual(row.text, "BLE NAK [41]")
+        self.assertEqual(row.raw_hex, "f5")
+        self.assertEqual(row.timestamp, 2.0)
+
+        all_rows = self.store.recent_logs()
+        self.assertEqual([row.kit for row in all_rows], ["office", None])
+        key_rows = self.store.recent_logs(kind="key_request")
+        self.assertEqual(len(key_rows), 1)
+        self.assertIsNone(key_rows[0].text)
+        self.assertEqual(len(self.store.recent_logs(limit=1)), 1)
+
+    def test_recent_logs_rejects_non_positive_limit(self) -> None:
+        with self.assertRaises(ValueError):
+            self.store.recent_logs(limit=0)
+
+    def test_logs_persist_to_file(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "history.sqlite3"
+            first = HistoryStore(str(path))
+            first.add_log(
+                timestamp=1.0,
+                kit="office",
+                source_ip="192.168.1.50",
+                source_mac="aa:bb:cc:dd:ee:ff",
+                command=protocol.CMD_DEBUG,
+                subcommand=66,
+                kind="debug",
+                text="BLE NAK [41]",
+                raw_hex="f5",
+            )
+            first.close()
+
+            second = HistoryStore(str(path))
+            try:
+                rows = second.recent_logs("office")
+                self.assertEqual(len(rows), 1)
+                self.assertEqual(rows[0].text, "BLE NAK [41]")
+            finally:
+                second.close()
+
     def test_close_is_idempotent(self) -> None:
         self.store.close()
         self.store.close()

@@ -56,6 +56,12 @@ class KitState:
     failures: int = 0
 
 
+CloudLogHandler = Callable[
+    [KitState | None, protocol.Header, bytes, tuple[str, int], float],
+    None,
+]
+
+
 class Agent:
     """Synchronous multi-kit state machine."""
 
@@ -76,6 +82,7 @@ class Agent:
         self._sequence_source = sequence_source
         self._sequence = 0
         self._on_update = on_update
+        self._log_sink: CloudLogHandler | None = None
         self._transport: Transport = transport if transport is not None else UdpTransport()
         self._kits: dict[str, KitState] = {}
         self._by_mac: dict[bytes, KitState] = {}
@@ -96,6 +103,10 @@ class Agent:
     @on_update.setter
     def on_update(self, callback: Callable[[KitState], None] | None) -> None:
         self._on_update = callback
+
+    def set_log_sink(self, callback: CloudLogHandler | None) -> None:
+        """Set the callback invoked for cloud/telemetry packets."""
+        self._log_sink = callback
 
     def add_kit(self, config: KitConfig) -> KitState:
         """Register a kit. Names and MACs must be unique."""
@@ -176,6 +187,17 @@ class Agent:
         state = self._by_mac.get(header.source_mac)
         if state is None:
             state = self._by_host.get(address[0])
+        if (
+            self._log_sink is not None
+            and protocol.cloud_log_kind(data, header) is not None
+        ):
+            self._log_sink(
+                state,
+                header,
+                data,
+                address,
+                self._wall_clock(),
+            )
         if state is None:
             return
 

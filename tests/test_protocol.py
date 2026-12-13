@@ -553,6 +553,46 @@ class ProtocolEdgeCaseTests(unittest.TestCase):
 
         self.assertIsNone(protocol.parse_ir_status(packet))
 
+    def test_cloud_log_kind(self) -> None:
+        debug = (
+            protocol.build_header(
+                ZERO_MAC,
+                1,
+                protocol.CMD_DEBUG,
+                source_mac=SOURCE,
+            )
+            + b">> MODE_COOL"
+        )
+        self.assertEqual(protocol.cloud_log_kind(debug), "debug")
+
+        key = protocol.build_join(SOURCE, 2, protocol.JOIN_KEY_REQUEST)
+        self.assertEqual(protocol.cloud_log_kind(key), "key_request")
+
+        time_sync = protocol.build_header(
+            ZERO_MAC,
+            3,
+            protocol.CMD_TIME_SYNC,
+            source_mac=SOURCE,
+        )
+        self.assertEqual(protocol.cloud_log_kind(time_sync), "time_sync")
+
+        status = protocol.build_header(
+            ZERO_MAC,
+            4,
+            protocol.CMD_STATUS,
+            source_mac=SOURCE,
+        )
+        self.assertIsNone(protocol.cloud_log_kind(status))
+
+        keepalive = protocol.build_header(
+            ZERO_MAC,
+            5,
+            protocol.CMD_CLOUD_KEEPALIVE,
+            source_mac=SOURCE,
+        )
+        self.assertIsNone(protocol.cloud_log_kind(keepalive))
+        self.assertIsNone(protocol.cloud_log_kind(b"short"))
+
 
 if __name__ == "__main__":
     unittest.main()

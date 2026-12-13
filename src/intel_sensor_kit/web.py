@@ -41,6 +41,10 @@ INDEX_HTML = """<!doctype html>
   .modal h3 { margin: 1rem 0 .35rem; font-size: .95rem; }
   .modal ol { margin: .3rem 0 .6rem 1.2rem; padding: 0; }
   .modal li { margin: .25rem 0; }
+  #logs-body { max-height: 60vh; overflow: auto; margin-top: .5rem; }
+  table.logs { width: 100%; border-collapse: collapse; font-size: .8rem; }
+  table.logs th, table.logs td { padding: .25rem .4rem; border-bottom: 1px solid #2a333d; text-align: left; vertical-align: top; }
+  table.logs .log-text { white-space: pre-wrap; font-family: monospace; }
   .setup-actions { display: flex; flex-wrap: wrap; gap: .4rem; align-items: end; margin: .5rem 0; }
   .setup-actions label { display: flex; flex-direction: column; gap: .2rem; font-size: .8rem; color: #b9c6d2; }
   .setup-actions input[type=number] { width: 6rem; }
@@ -127,12 +131,29 @@ INDEX_HTML = """<!doctype html>
   </div>
 </div>
 
+<div id="logs" class="modal" hidden>
+  <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="logs-title">
+    <div class="modal-head">
+      <h2 id="logs-title">Cloud logs</h2>
+      <button id="logs-close" type="button">Close</button>
+    </div>
+    <p class="note">Plaintext UDP 20911 telemetry received from the base. The sender is
+      identified by the packet source MAC; the source IP is a fallback.</p>
+    <div class="setup-actions">
+      <button id="logs-refresh" type="button">Refresh</button>
+      <span id="logs-state" class="note" aria-live="polite"></span>
+    </div>
+    <div id="logs-body"></div>
+  </div>
+</div>
+
 <script>
 const TOKEN_KEY = 'intel_sensor_kit_token';
 let token = localStorage.getItem(TOKEN_KEY) || '';
 let stream = null;
 let lastKits = [];
 let setupKitName = null;
+let logsKitName = null;
 let beepTimer = null;
 
 const statusEl = document.getElementById('status');
@@ -226,6 +247,7 @@ function kitCard(kit) {
       <button data-action="apply">Apply</button>
       <button data-action="resync">Resync</button>
       <button data-action="report">Report</button>
+      <button data-action="logs">Logs</button>
       <button data-action="setup">Setup</button>
     </div>
   </article>`;
@@ -290,6 +312,10 @@ kitsEl.addEventListener('click', (event) => {
     openSetup(name);
     return;
   }
+  if (action === 'logs') {
+    openLogs(name);
+    return;
+  }
   if (action === 'apply') {
     const mode = card.querySelector('.mode').value;
     const fan = card.querySelector('.fan').value;
@@ -297,6 +323,69 @@ kitsEl.addEventListener('click', (event) => {
     command(name, 'mode', { mode, fan, temperature });
   }
 });
+
+async function openLogs(name) {
+  logsKitName = name;
+  document.getElementById('logs-title').textContent = 'Cloud logs — ' + name;
+  document.getElementById('logs').hidden = false;
+  await refreshLogs();
+}
+
+function closeLogs() {
+  logsKitName = null;
+  document.getElementById('logs').hidden = true;
+}
+
+async function refreshLogs() {
+  if (!logsKitName) return;
+  const state = document.getElementById('logs-state');
+  state.textContent = 'loading…';
+  try {
+    const response = await fetch(
+      '/kits/' + encodeURIComponent(logsKitName) + '/logs?limit=200',
+      { headers: authHeaders() }
+    );
+    if (response.status === 401) {
+      state.textContent = 'unauthorized — check the token';
+      return;
+    }
+    if (!response.ok) {
+      state.textContent = 'HTTP ' + response.status;
+      return;
+    }
+    const data = await response.json();
+    const logs = data.logs || [];
+    renderLogs(logs);
+    state.textContent = logs.length + ' entries';
+  } catch (err) {
+    state.textContent = 'error: ' + err;
+  }
+}
+
+function renderLogs(logs) {
+  const body = document.getElementById('logs-body');
+  if (!logs.length) {
+    body.innerHTML = '<p class="note">No cloud logs yet.</p>';
+    return;
+  }
+  body.innerHTML = '<table class="logs"><thead><tr>' +
+    '<th>Time</th><th>Kind</th><th>Source</th><th>Text</th>' +
+    '</tr></thead><tbody>' +
+    logs.map((log) => {
+      const time = new Date(log.timestamp * 1000).toLocaleString();
+      const source = esc(log.source_ip || '') +
+        (log.source_mac ? ' · ' + esc(log.source_mac) : '');
+      const text = log.text
+        ? esc(log.text)
+        : 'cmd ' + esc(log.command) +
+          (log.subcommand === null || log.subcommand === undefined
+            ? ''
+            : '/' + esc(log.subcommand));
+      return `<tr><td>${esc(time)}</td><td>${esc(log.kind)}</td>` +
+        `<td>${source}</td><td class="log-text">${text}</td></tr>`;
+    }).join('') +
+    '</tbody></table>';
+}
 
 function findKit(name) {
   return lastKits.find((kit) => kit.name === name);
@@ -449,6 +538,7 @@ document.getElementById('setup').addEventListener('click', (event) => {
 });
 document.addEventListener('keydown', (event) => {
   if (event.key === 'Escape' && setupKitName) closeSetup();
+  if (event.key === 'Escape' && logsKitName) closeLogs();
 });
 document.getElementById('setup').addEventListener('click', (event) => {
   const button = event.target.closest('button[data-setup]');
@@ -467,6 +557,11 @@ document.getElementById('setup-beep-toggle').addEventListener('click', toggleBee
 document.getElementById('setup-set-codec').addEventListener('click', applyCodec);
 document.getElementById('setup-calibrate').addEventListener('click', () => {
   setupCommand('calibrate', undefined, 'calibrate and store');
+});
+document.getElementById('logs-close').addEventListener('click', closeLogs);
+document.getElementById('logs-refresh').addEventListener('click', refreshLogs);
+document.getElementById('logs').addEventListener('click', (event) => {
+  if (event.target.id === 'logs') closeLogs();
 });
 
 function connectStream() {

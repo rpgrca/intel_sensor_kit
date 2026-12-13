@@ -11,7 +11,7 @@ from intel_sensor_kit import protocol
 from intel_sensor_kit.agent import KitConfig, KitState
 from intel_sensor_kit.api import Api, ApiResponse
 from intel_sensor_kit.at import AtClient, AtTimeout, GoldenAtTransport
-from intel_sensor_kit.history import HistoryRecord, HistorySummary
+from intel_sensor_kit.history import CloudLogRecord, HistoryRecord, HistorySummary
 
 HOST = "192.168.1.50"
 MAC = bytes.fromhex("aabbccddeeff")
@@ -52,6 +52,18 @@ SUMMARY = HistorySummary(
     on_seconds=1.0,
     off_seconds=0.0,
     mode_counts={protocol.MODE_COOL: 1},
+)
+CLOUD_LOG = CloudLogRecord(
+    id=1,
+    timestamp=2.0,
+    kit="office",
+    source_ip=HOST,
+    source_mac="aa:bb:cc:dd:ee:ff",
+    command=protocol.CMD_DEBUG,
+    subcommand=66,
+    kind="debug",
+    text="BLE NAK [41]",
+    raw_hex="f5",
 )
 
 
@@ -137,6 +149,8 @@ class StubHistory:
         self.calls: list[tuple[str | None, int]] = []
         self.range_calls: list[tuple[str, float, float]] = []
         self.summary_calls: list[tuple[str, float, float]] = []
+        self.log_rows: list[CloudLogRecord] = []
+        self.log_calls: list[tuple[str | None, int, str | None]] = []
 
     def recent(self, kit: str | None = None, limit: int = 100) -> list[HistoryRecord]:
         self.calls.append((kit, limit))
@@ -147,6 +161,21 @@ class StubHistory:
         return [
             row for row in self.rows if from_ts <= row.timestamp <= to_ts
         ]
+
+    def recent_logs(
+        self,
+        kit: str | None = None,
+        limit: int = 200,
+        kind: str | None = None,
+    ) -> list[CloudLogRecord]:
+        self.log_calls.append((kit, limit, kind))
+        rows = [
+            row
+            for row in self.log_rows
+            if (kit is None or row.kit == kit)
+            and (kind is None or row.kind == kind)
+        ]
+        return rows[:limit]
 
     def summary(self, kit: str, from_ts: float, to_ts: float) -> HistorySummary:
         self.summary_calls.append((kit, from_ts, to_ts))
@@ -434,6 +463,59 @@ class ApiTests(unittest.TestCase):
 
         self.assertEqual(response.status, 504)
         self.assertIn("no reply", data["error"])
+
+    def test_kit_logs_endpoint(self) -> None:
+        history = StubHistory()
+        history.log_rows = [CLOUD_LOG]
+        api, _, _ = self.make_api(history=history)
+
+        response, data = self.call(
+            api,
+            "GET",
+            "/kits/office/logs?limit=5&kind=debug",
+        )
+
+        self.assertEqual(response.status, 200)
+        self.assertEqual(len(data["logs"]), 1)
+        entry = data["logs"][0]
+        self.assertEqual(entry["kit"], "office")
+        self.assertEqual(entry["source_ip"], HOST)
+        self.assertEqual(entry["source_mac"], "aa:bb:cc:dd:ee:ff")
+        self.assertEqual(entry["kind"], "debug")
+        self.assertEqual(entry["text"], "BLE NAK [41]")
+        self.assertEqual(entry["hex"], "f5")
+        self.assertEqual(history.log_calls, [("office", 5, "debug")])
+
+    def test_global_logs_endpoint(self) -> None:
+        history = StubHistory()
+        history.log_rows = [CLOUD_LOG]
+        api, _, _ = self.make_api(history=history)
+
+        response, data = self.call(api, "GET", "/logs?kit=office")
+
+        self.assertEqual(response.status, 200)
+        self.assertEqual(len(data["logs"]), 1)
+        self.assertEqual(history.log_calls, [("office", 200, None)])
+
+    def test_logs_reject_invalid_kind(self) -> None:
+        api, _, _ = self.make_api()
+
+        response, data = self.call(
+            api,
+            "GET",
+            "/kits/office/logs?kind=nope",
+        )
+
+        self.assertEqual(response.status, 400)
+        self.assertEqual(data["error"], "invalid kind")
+
+    def test_logs_unknown_kit(self) -> None:
+        api, _, _ = self.make_api()
+
+        response, data = self.call(api, "GET", "/kits/missing/logs")
+
+        self.assertEqual(response.status, 404)
+        self.assertEqual(data["error"], "kit not found")
 
     def test_set_mode_with_names(self) -> None:
         api, agent, _ = self.make_api()
