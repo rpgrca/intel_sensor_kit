@@ -41,10 +41,14 @@ BGH/Solidmation Smart Control Kit (HPA-4911) ecosystem:
 
 At the end of this session:
 
-- Python test suite: **377 passed, 101 subtests**, `ruff` clean. Coverage is
+- Python test suite: **386 passed, 104 subtests**, `ruff` clean. Coverage is
   high in the core daemon modules; the large `firmware.py` CLI is the main
   uncovered surface.
 - Android JVM tests: **41 passed**; debug APK built and installed on the phone.
+- Mutation testing: `mutmut 3.10` focused runs on `protocol.py`, `agent.py`,
+  `daemon.py`, `history.py`, and `api.py`. The new cloud-log paths are covered;
+  remaining survivors are mostly SQL-case, error-message, config-validation, or
+  parser-branch equivalents.
 - Daemon runs as a systemd user service with lingering enabled.
 - SQLite history and cloud logs live outside the repository.
 - Android app is live over the home LAN and the report page works on the phone.
@@ -432,7 +436,7 @@ cd ~/src/intel_sensor_kit
 .venv/bin/python -m ruff check src tests
 ```
 
-- 377 tests, 101 subtests at session end.
+- 386 tests, 104 subtests at session end.
 - Mutation baseline (last full run, before the startup edge-case batch): 4,178
   mutants, 3,315 killed, 837 survived, 4 timeouts, 22 skipped (~79.8%).
 - mutmut configuration is in `setup.cfg`; `requirements.txt` installs mutmut.
